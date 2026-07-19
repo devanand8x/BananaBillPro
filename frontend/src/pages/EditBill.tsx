@@ -1,3 +1,4 @@
+import { logger } from '@/utils/logger';
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -6,9 +7,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { billService, BillWithFarmer } from '@/services/billService';
+import { settingsService } from '@/services/settingsService';
 import LanguageSwitch from '@/components/LanguageSwitch';
 import { Banana, ArrowLeft, User, Phone, MapPin, Truck, Scale, Calculator } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import type { SystemSettings } from '@/types';
 
 export default function EditBill() {
     const { t } = useLanguage();
@@ -31,40 +34,59 @@ export default function EditBill() {
     const [ratePerKg, setRatePerKg] = useState<number>(0);
     const [majuri, setMajuri] = useState<number>(0);
 
+    const [dandaPct, setDandaPct] = useState<number>(0.08);
+    const [boxWeight, setBoxWeight] = useState<number>(1.0);
+    const [settings, setSettings] = useState<SystemSettings | null>(null);
+
     // Live calculations
-    const netWeight = Math.max(0, grossWeight - pattiWeight - boxCount);
-    const dandaWeight = netWeight * 0.07;
+    const netWeight = Math.max(0, grossWeight - pattiWeight - (boxCount * boxWeight));
+    const dandaWeight = netWeight * dandaPct;
     const finalNetWeight = netWeight + dandaWeight + tutWastage;
     const totalAmount = finalNetWeight * ratePerKg;
     const netAmount = Math.max(0, totalAmount - majuri);
 
-    // Fetch existing bill data
+    // Fetch bill and settings
     useEffect(() => {
-        const fetchBill = async () => {
+        const controller = new AbortController();
+        const fetchData = async () => {
             if (!id) return;
             try {
-                const bill = await billService.getById(id) as BillWithFarmer;
-                if (bill) {
-                    setFarmerId(bill.farmerId);
-                    setFarmerName(bill.farmer.name);
-                    setFarmerMobile(bill.farmer.mobile);
-                    setAddress(bill.farmer.village || '');
-                    setVehicleNumber(bill.vehicleNumber || '');
-                    setGrossWeight(bill.grossWeight);
-                    setPattiWeight(bill.pattiWeight);
-                    setBoxCount(bill.boxCount);
-                    setTutWastage(bill.tutWastage);
-                    setRatePerKg(bill.ratePerKg);
-                    setMajuri(bill.majuri);
+                const [billData, settingsData] = await Promise.all([
+                    billService.getById(id) as Promise<BillWithFarmer>,
+                    settingsService.getSettings()
+                ]);
+
+                if (!controller.signal.aborted) {
+                    if (billData) {
+                        setFarmerId(billData.farmerId);
+                        setFarmerName(billData.farmer.name);
+                        setFarmerMobile(billData.farmer.mobile);
+                        setAddress(billData.farmer.village || '');
+                        setVehicleNumber(billData.vehicleNumber || '');
+                        setGrossWeight(billData.grossWeight);
+                        setPattiWeight(billData.pattiWeight);
+                        setBoxCount(billData.boxCount);
+                        setTutWastage(billData.tutWastage);
+                        setRatePerKg(billData.ratePerKg);
+                        setMajuri(billData.majuri);
+                        setDandaPct(billData.dandaPercentage ?? settingsData?.dandaPercentage ?? 0.08);
+                        setBoxWeight(billData.boxWeightKg ?? settingsData?.boxWeightKg ?? 1.0);
+                    }
+                    setSettings(settingsData);
                 }
             } catch (error) {
-                console.error('Error fetching bill:', error);
-                toast({ title: 'Error loading bill', variant: 'destructive' });
+                if (!controller.signal.aborted) {
+                    logger.error('Error fetching data:', error);
+                    toast({ title: 'Error loading bill data', variant: 'destructive' });
+                }
             } finally {
-                setFetching(false);
+                if (!controller.signal.aborted) {
+                    setFetching(false);
+                }
             }
         };
-        fetchBill();
+        fetchData();
+        return () => controller.abort();
     }, [id, toast]);
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -85,6 +107,8 @@ export default function EditBill() {
                 tutWastage: tutWastage,
                 ratePerKg: ratePerKg,
                 majuri: majuri,
+                dandaPercentage: dandaPct,
+                boxWeightKg: boxWeight,
             });
 
             toast({ title: 'Bill updated successfully!' });
@@ -106,25 +130,20 @@ export default function EditBill() {
     }
 
     return (
-        <div className="min-h-screen bg-gray-50">
-            {/* Header */}
-            <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
+        <div className="min-h-screen bg-gradient-to-br from-background via-muted/20 to-background">
+            <header className="header-bar">
                 <div className="max-w-4xl mx-auto px-4 py-4 flex justify-between items-center">
                     <div className="flex items-center gap-3">
                         <Link to="/history">
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="hover:bg-muted"
-                            >
-                                <ArrowLeft className="w-10 h-10 text-gray-800" />
+                            <Button variant="ghost" size="icon" className="hover:bg-muted">
+                                <ArrowLeft className="w-5 h-5 text-gray-800" />
                             </Button>
                         </Link>
                         <div className="flex items-center gap-3">
                             <div className="logo-container w-10 h-10">
                                 <Banana className="w-5 h-5 text-primary-foreground" />
                             </div>
-                            <span className="font-bold text-gray-800 text-lg">Edit Bill</span>
+                            <span className="font-bold text-foreground text-lg">Edit Bill</span>
                         </div>
                     </div>
                     <LanguageSwitch />
@@ -133,56 +152,56 @@ export default function EditBill() {
 
             <main className="max-w-4xl mx-auto px-4 py-6 pb-8">
                 <form onSubmit={handleSubmit} className="space-y-6">
-
-                    {/* Farmer Details */}
-                    <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
-                        <h2 className="text-lg font-semibold mb-5 flex items-center gap-3 text-gray-800">
-                            <User className="w-5 h-5 text-yellow-500" />
+                    <div className="form-section animate-fade-in">
+                        <h2 className="text-lg font-semibold mb-5 flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                                <User className="w-4 h-4 text-primary" />
+                            </div>
                             {t('farmerDetails')}
                         </h2>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('farmerMobile')} *</Label>
-                                <div className="relative">
-                                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                <Label className="form-label">{t('farmerMobile')} *</Label>
+                                <div className="relative group">
+                                    <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                                     <Input
                                         type="tel"
                                         value={farmerMobile}
                                         disabled
-                                        className="pl-10 h-12 bg-gray-100 border-gray-200 rounded-lg cursor-not-allowed"
+                                        className="input-field pl-11 bg-muted/50 cursor-not-allowed"
                                         placeholder="Mobile number"
                                     />
                                 </div>
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('farmerName')} *</Label>
+                                <Label className="form-label">{t('farmerName')} *</Label>
                                 <Input
                                     value={farmerName}
                                     disabled
-                                    className="h-12 bg-gray-100 border-gray-200 rounded-lg cursor-not-allowed"
+                                    className="input-field bg-muted/50 cursor-not-allowed"
                                     placeholder="Farmer name"
                                 />
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('address')}</Label>
-                                <div className="relative">
-                                    <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                <Label className="form-label">{t('address')}</Label>
+                                <div className="relative group">
+                                    <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                                     <Input
                                         value={address}
                                         disabled
-                                        className="pl-10 h-12 bg-gray-100 border-gray-200 rounded-lg cursor-not-allowed"
+                                        className="input-field pl-11 bg-muted/50 cursor-not-allowed"
                                         placeholder="Address"
                                     />
                                 </div>
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('vehicleNumber')}</Label>
-                                <div className="relative">
-                                    <Truck className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                                <Label className="form-label">{t('vehicleNumber')}</Label>
+                                <div className="relative group">
+                                    <Truck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                                     <Input
                                         value={vehicleNumber}
                                         onChange={(e) => setVehicleNumber(e.target.value)}
-                                        className="pl-10 h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                        className="input-field pl-11"
                                         placeholder="Vehicle number"
                                     />
                                 </div>
@@ -190,129 +209,141 @@ export default function EditBill() {
                         </div>
                     </div>
 
-                    {/* Weight Calculation */}
-                    <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
-                        <h2 className="text-lg font-semibold mb-5 flex items-center gap-3 text-gray-800">
-                            <Scale className="w-5 h-5 text-yellow-500" />
+                    <div className="form-section animate-fade-in">
+                        <h2 className="text-lg font-semibold mb-5 flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                                <Scale className="w-4 h-4 text-primary" />
+                            </div>
                             {t('weightCalculation')}
                         </h2>
-                        <div className="grid grid-cols-3 gap-4">
+                        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('grossWeight')} *</Label>
+                                <Label className="form-label">{t('grossWeight')} *</Label>
                                 <Input
                                     type="number"
                                     value={grossWeight || ''}
                                     onChange={(e) => setGrossWeight(Number(e.target.value))}
-                                    className="h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                    className="input-field"
                                     placeholder="0"
                                 />
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('pattiWeight')}</Label>
+                                <Label className="form-label">{t('pattiWeight')}</Label>
                                 <Input
                                     type="number"
                                     value={pattiWeight || ''}
                                     onChange={(e) => setPattiWeight(Number(e.target.value))}
-                                    className="h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                    className="input-field"
                                     placeholder="0"
                                 />
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('boxCount')}</Label>
+                                <Label className="form-label">{t('boxCount')}</Label>
                                 <Input
                                     type="number"
                                     value={boxCount || ''}
                                     onChange={(e) => setBoxCount(Number(e.target.value))}
-                                    className="h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                    className="input-field"
                                     placeholder="0"
                                 />
                             </div>
-
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('netWeight')}</Label>
-                                <div className="h-12 bg-gray-200 rounded-lg flex items-center px-4 text-gray-700 font-medium">
-                                    {netWeight.toFixed(2)}
-                                </div>
+                                <Label className="form-label">{t('netWeight')}</Label>
+                                <Input
+                                    type="number"
+                                    value={netWeight.toFixed(2)}
+                                    readOnly
+                                    className="input-field bg-muted/50 font-medium"
+                                />
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('dandaWeight')}</Label>
-                                <div className="h-12 bg-gray-200 rounded-lg flex items-center px-4 text-gray-700 font-medium">
-                                    {dandaWeight.toFixed(2)}
-                                </div>
+                                <Label className="form-label">{t('dandaWeight')} ({Math.round(dandaPct * 100)}%)</Label>
+                                <Input
+                                    type="number"
+                                    value={dandaWeight.toFixed(2)}
+                                    readOnly
+                                    className="input-field bg-muted/50 font-medium"
+                                />
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('tutWastage')}</Label>
+                                <Label className="form-label">{t('tutWastage')}</Label>
                                 <Input
                                     type="number"
                                     value={tutWastage || ''}
                                     onChange={(e) => setTutWastage(Number(e.target.value))}
-                                    className="h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                    className="input-field"
                                     placeholder="0"
                                 />
                             </div>
-                        </div>
-
-                        <div className="mt-4">
-                            <Label className="text-sm text-gray-800 font-semibold mb-2 block">{t('finalNetWeight')}</Label>
-                            <div className="h-12 rounded-lg flex items-center px-4 text-gray-800 font-bold text-lg" style={{ backgroundColor: '#F9BC061A' }}>
-                                {finalNetWeight.toFixed(2)}
+                            <div className="col-span-2 md:col-span-3">
+                                <Label className="form-label font-semibold text-foreground">{t('finalNetWeight')}</Label>
+                                <Input
+                                    type="number"
+                                    value={finalNetWeight.toFixed(2)}
+                                    readOnly
+                                    className="input-field bg-gradient-to-r from-primary/10 to-primary/5 font-bold text-lg border-primary/30"
+                                />
                             </div>
                         </div>
                     </div>
 
-                    {/* Payment Calculation */}
-                    <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100">
-                        <h2 className="text-lg font-semibold mb-5 flex items-center gap-3 text-gray-800">
-                            <Calculator className="w-5 h-5 text-green-600" />
+                    <div className="form-section animate-fade-in">
+                        <h2 className="text-lg font-semibold mb-5 flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center">
+                                <Calculator className="w-4 h-4 text-accent" />
+                            </div>
                             {t('paymentCalculation')}
                         </h2>
                         <div className="grid grid-cols-2 gap-4">
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('ratePerKg')} *</Label>
+                                <Label className="form-label">{t('ratePerKg')} *</Label>
                                 <Input
                                     type="number"
                                     value={ratePerKg || ''}
                                     onChange={(e) => setRatePerKg(Number(e.target.value))}
-                                    className="h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                    className="input-field"
                                     placeholder="0"
                                 />
                             </div>
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('totalAmount')}</Label>
-                                <div className="h-12 bg-gray-200 rounded-lg flex items-center px-4 text-gray-700 font-medium">
-                                    {totalAmount.toFixed(2)}
-                                </div>
+                                <Label className="form-label">{t('totalAmount')}</Label>
+                                <Input
+                                    type="number"
+                                    value={totalAmount.toFixed(2)}
+                                    readOnly
+                                    className="input-field bg-muted/50 font-medium"
+                                />
                             </div>
-
                             <div>
-                                <Label className="text-sm text-gray-800 mb-2 block">{t('majuri')}</Label>
+                                <Label className="form-label">{t('majuri')}</Label>
                                 <Input
                                     type="number"
                                     value={majuri || ''}
                                     onChange={(e) => setMajuri(Number(e.target.value))}
-                                    className="h-12 bg-gray-50 border-gray-200 rounded-lg"
+                                    className="input-field"
                                     placeholder="0"
                                 />
                             </div>
                             <div>
-                                <Label className="text-sm font-bold mb-2 block" style={{ color: '#318153' }}>{t('netAmount')}</Label>
-                                <div className="h-12 rounded-lg flex items-center px-4 text-white font-bold text-lg" style={{ backgroundColor: '#318153' }}>
-                                    {netAmount.toFixed(2)}
-                                </div>
+                                <Label className="form-label font-semibold text-accent">{t('netAmount')}</Label>
+                                <Input
+                                    type="number"
+                                    value={netAmount.toFixed(2)}
+                                    readOnly
+                                    className="input-field bg-gradient-to-r from-accent to-accent/80 text-accent-foreground font-bold text-xl border-0"
+                                />
                             </div>
                         </div>
                     </div>
 
-                    {/* Submit Button */}
                     <Button
                         type="submit"
-                        className="w-full h-14 text-lg font-semibold text-gray-800 rounded-xl"
-                        style={{ backgroundColor: '#F59E0B' }}
+                        className="btn-primary w-full h-14 text-lg"
                         disabled={loading}
                     >
                         {loading ? (
                             <span className="flex items-center gap-2">
-                                <span className="w-5 h-5 border-2 border-gray-800/30 border-t-gray-800 rounded-full animate-spin" />
+                                <span className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
                                 Updating...
                             </span>
                         ) : 'Update Bill'}

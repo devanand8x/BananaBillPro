@@ -1,0 +1,301 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  application:
+    name: gateway
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/banana_bill_gateway}
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cloud:
+    gateway:
+      # ===== HTTP CLIENT (Netty) TUNING =====
+      httpclient:
+        pool:
+          type: elastic
+          max-connections: 1000
+          acquire-timeout: 10000           # 10s to acquire connection
+          max-idle-time: 30000             # 30s idle before close
+        connect-timeout: 5000             # 5s connect timeout
+        response-timeout: 30s             # 30s response timeout (global default)
+      # ===== GLOBAL FILTERS =====
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+      # ===== ROUTES WITH RESILIENCE =====
+      routes:
+        # --- Auth/Identity Service ---
+        - id: auth-service
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/**, /api/admin/**
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: identity-cb
+                fallbackUri: forward:/fallback/identity
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 1000ms
+                  factor: 2
+          metadata:
+            response-timeout: 10000       # 10s — auth should be fast
+
+        # --- Farmer Service ---
+        - id: farmer-service
+          uri: ${FARMER_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/farmers/**
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: farmer-cb
+                fallbackUri: forward:/fallback/farmer
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 1000ms
+                  factor: 2
+          metadata:
+            response-timeout: 10000       # 10s
+
+        # --- Billing Service ---
+        - id: billing-service
+          uri: ${BILLING_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/bills/**
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: billing-cb
+                fallbackUri: forward:/fallback/billing
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 1000ms
+                  factor: 2
+          metadata:
+            response-timeout: 15000       # 15s — bill creation can be slow
+
+        # --- Analytics/Reports Service ---
+        - id: analytics-service
+          uri: ${ANALYTICS_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/analytics/**, /api/reports/**, /api/dashboard/**
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: analytics-cb
+                fallbackUri: forward:/fallback/analytics
+            - name: Retry
+              args:
+                retries: 2
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 200ms
+                  maxBackoff: 2000ms
+                  factor: 2
+          metadata:
+            response-timeout: 30000       # 30s — reports can be heavy
+
+        # --- V1 Versioned Routes (preferred) ---
+        - id: auth-service-v1
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/auth/**, /api/v1/admin/**
+          filters:
+            - StripPrefix=2
+            - name: CircuitBreaker
+              args:
+                name: identity-cb
+                fallbackUri: forward:/fallback/identity
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 1000ms
+                  factor: 2
+          metadata:
+            response-timeout: 10000
+
+        - id: farmer-service-v1
+          uri: ${FARMER_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/farmers/**
+          filters:
+            - StripPrefix=2
+            - name: CircuitBreaker
+              args:
+                name: farmer-cb
+                fallbackUri: forward:/fallback/farmer
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 1000ms
+                  factor: 2
+          metadata:
+            response-timeout: 10000
+
+        - id: billing-service-v1
+          uri: ${BILLING_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/bills/**
+          filters:
+            - StripPrefix=2
+            - name: CircuitBreaker
+              args:
+                name: billing-cb
+                fallbackUri: forward:/fallback/billing
+            - name: Retry
+              args:
+                retries: 3
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 1000ms
+                  factor: 2
+          metadata:
+            response-timeout: 15000
+
+        - id: analytics-service-v1
+          uri: ${ANALYTICS_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/analytics/**, /api/v1/reports/**, /api/v1/dashboard/**
+          filters:
+            - StripPrefix=2
+            - name: CircuitBreaker
+              args:
+                name: analytics-cb
+                fallbackUri: forward:/fallback/analytics
+            - name: Retry
+              args:
+                retries: 2
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT,SERVICE_UNAVAILABLE
+                methods: GET
+                backoff:
+                  firstBackoff: 200ms
+                  maxBackoff: 2000ms
+                  factor: 2
+          metadata:
+            response-timeout: 30000
+
+        # --- Root Redirect ---
+        - id: root-redirect
+          uri: noop://whatever
+          predicates:
+            - Path=/
+          filters:
+            - RedirectTo=302, ${FRONTEND_URL:http://localhost:5173}
+
+# ===== RESILIENCE4J CIRCUIT BREAKER CONFIG =====
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10             # Last 10 calls
+        failureRateThreshold: 50          # Open circuit if 50%+ fail
+        waitDurationInOpenState: 30s      # Stay open 30s before half-open
+        permittedNumberOfCallsInHalfOpenState: 3  # Allow 3 test calls
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        recordExceptions:
+          - java.io.IOException
+          - java.net.ConnectException
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.reactive.function.client.WebClientRequestException
+    instances:
+      identity-cb:
+        baseConfig: default
+      farmer-cb:
+        baseConfig: default
+      billing-cb:
+        baseConfig: default
+        slidingWindowSize: 15             # More forgiving for billing (higher traffic)
+        failureRateThreshold: 60
+      analytics-cb:
+        baseConfig: default
+        waitDurationInOpenState: 45s      # Reports are heavy, wait longer
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 30s              # Match gateway response-timeout
+    instances:
+      identity-cb:
+        timeoutDuration: 10s
+      farmer-cb:
+        timeoutDuration: 10s
+      billing-cb:
+        timeoutDuration: 15s
+      analytics-cb:
+        timeoutDuration: 30s
+
+# ===== ACTUATOR — EXPOSE CIRCUIT BREAKER STATE =====
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,circuitbreakerevents,metrics
+  endpoint:
+    health:
+      # 'when-authorized' means full details only visible to ADMIN role.
+      # 'always' was leaking internal service URLs and DB connection info.
+      show-details: when-authorized
+  health:
+    circuitbreakers:
+      enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:0.1}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
+  level:
+    org.springframework.cloud.gateway: ${GATEWAY_LOG_LEVEL:INFO}
+    org.springframework.http.server.reactive: ${HTTP_LOG_LEVEL:INFO}
+    io.github.resilience4j: INFO
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token:
+    expiration: ${JWT_ACCESS_EXPIRATION:900000}
+  refresh-token:
+    expiration: ${JWT_REFRESH_EXPIRATION:604800000}
+

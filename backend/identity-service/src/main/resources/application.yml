@@ -1,0 +1,87 @@
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/xml,text/html,text/plain,text/css,application/javascript
+
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  application:
+    name: identity-service
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/banana_bill_learning?maxPoolSize=50&minPoolSize=5&connectTimeoutMS=5000&socketTimeoutMS=10000&maxIdleTimeMS=30000}
+      auto-index-creation: false
+      database: banana_bill_learning
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cache:
+    type: simple
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token:
+    expiration: ${JWT_ACCESS_EXPIRATION:900000}
+  refresh-token:
+    expiration: ${JWT_REFRESH_EXPIRATION:604800000}
+
+cors:
+  allowed:
+    origins: ${CORS_ORIGINS:http://localhost,http://localhost:80,http://localhost:5173,http://localhost:3000,http://localhost:4200}
+
+security:
+  cookie:
+    # MUST be true in production (HTTPS via nginx).
+    # Set SECURITY_COOKIE_SECURE=false only for local HTTP development.
+    secure: ${SECURITY_COOKIE_SECURE:true}
+
+rate:
+  limit:
+    enabled: ${RATE_LIMIT_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: never
+  health:
+    redis:
+      enabled: false
+    rabbit:
+      enabled: false
+    probes:
+      enabled: true
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
+  level:
+    com.bananabill: ${APP_LOG_LEVEL:INFO}
+    org.springframework.security: ${SECURITY_LOG_LEVEL:INFO}
+
+twilio:
+  account:
+    sid: ${TWILIO_ACCOUNT_SID:}
+  auth:
+    token: ${TWILIO_AUTH_TOKEN:}
+  whatsapp:
+    from: ${TWILIO_WHATSAPP_FROM:}
+
+cloudinary:
+  cloud:
+    name: ${CLOUDINARY_CLOUD_NAME:}
+  upload:
+    preset: ${CLOUDINARY_UPLOAD_PRESET:}
+
+
+

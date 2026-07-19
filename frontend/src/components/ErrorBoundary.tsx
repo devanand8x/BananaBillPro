@@ -28,11 +28,22 @@ class ErrorBoundary extends Component<Props, State> {
     }
 
     componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-        // Log to error reporting service (e.g., Sentry)
+        // Log to error reporting service
         console.error('ErrorBoundary caught an error:', error, errorInfo);
 
-        // TODO: Send to error tracking service
-        // logger.error('Component Error', { error, errorInfo });
+        // Send to Sentry if available (dynamic import, same pattern as sentry.ts)
+        try {
+            const sentryModuleName = '@sentry/react';
+            import(/* @vite-ignore */ sentryModuleName).then((Sentry) => {
+                if (Sentry?.captureException) {
+                    Sentry.captureException(error);
+                }
+            }).catch(() => {
+                // Sentry not available - silently continue
+            });
+        } catch {
+            // Sentry not installed - silently continue
+        }
     }
 
     handleReset = () => {

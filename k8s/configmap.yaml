@@ -1,0 +1,68 @@
+# ===================================================================
+# 🍌 BananaBillPro — K8s ConfigMap & Secrets
+# ===================================================================
+# Apply FIRST: kubectl apply -f configmap.yaml
+# Then create secrets: kubectl apply -f secrets.yaml (not committed)
+# ===================================================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bananabill-config
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bananabill
+    app.kubernetes.io/part-of: bananabill
+data:
+  # --- Spring ---
+  SPRING_PROFILES_ACTIVE: "prod"
+
+  # --- Service Discovery (K8s DNS) ---
+  AUTH_SERVICE_URL: "http://identity-service:8081"
+  FARMER_SERVICE_URL: "http://farmer-service:8082"
+  BILLING_SERVICE_URL: "http://billing-service:8083"
+  ANALYTICS_SERVICE_URL: "http://analytics-service:8084"
+  FRONTEND_URL: "https://bananabill.example.com"
+
+  # --- Infrastructure ---
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  SPRING_RABBITMQ_HOST: "rabbitmq-service"
+  SPRING_RABBITMQ_PORT: "5672"
+
+  # --- Observability ---
+  ZIPKIN_URL: "http://zipkin-service:9411/api/v2/spans"
+  TRACING_SAMPLE_RATE: "0.1"
+
+  # --- Logging ---
+  APP_LOG_LEVEL: "INFO"
+  GATEWAY_LOG_LEVEL: "WARN"
+  HTTP_LOG_LEVEL: "WARN"
+
+  # --- CORS ---
+  CORS_ORIGINS: "https://bananabill.example.com"
+
+---
+# ===================================================================
+# Secrets Template — DO NOT commit with real values!
+# ===================================================================
+# Create real secrets:
+#   kubectl create secret generic bananabill-secrets \
+#     --from-literal=MONGODB_URI='mongodb+srv://user:pass@cluster/banana_bill_prod' \
+#     --from-literal=JWT_SECRET='your-64-char-secret' \
+#     --from-literal=RABBITMQ_USER='bananabill' \
+#     --from-literal=RABBITMQ_PASS='secure-password'
+# ===================================================================
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bananabill-secrets
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bananabill
+type: Opaque
+stringData:
+  MONGODB_URI: "mongodb://mongodb-service:27017/banana_bill_prod?maxPoolSize=50&minPoolSize=5"
+  JWT_SECRET: "CHANGE_ME_generate_with_openssl_rand_base64_64_CHANGE_ME_NOW"
+  RABBITMQ_USER: "guest"
+  RABBITMQ_PASS: "guest"

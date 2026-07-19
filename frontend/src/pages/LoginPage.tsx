@@ -25,6 +25,11 @@ const LoginPage: React.FC = () => {
       return;
     }
 
+    if (mobile.length !== 10 || !/^\d{10}$/.test(mobile)) {
+      toast({ title: 'Invalid mobile number', description: 'Please enter a valid 10-digit mobile number', variant: 'destructive' });
+      return;
+    }
+
     setLoading(true);
     const { error } = await signIn(mobile, password);
     setLoading(false);
@@ -60,7 +65,7 @@ const LoginPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleLogin} className="space-y-5">
-              <div className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
+              <div className="animate-fade-in">
                 <Label htmlFor="mobile" className="form-label">{t('mobileNumber')}</Label>
                 <div className="relative group">
                   <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
@@ -75,7 +80,7 @@ const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="animate-fade-in" style={{ animationDelay: '0.15s' }}>
+              <div className="animate-fade-in">
                 <Label htmlFor="password" className="form-label">{t('password')}</Label>
                 <div className="relative group">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
@@ -90,7 +95,7 @@ const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              <Button type="submit" className="btn-primary w-full h-12 text-base animate-fade-in" style={{ animationDelay: '0.2s' }} disabled={loading}>
+              <Button type="submit" className="btn-primary w-full h-12 text-base animate-fade-in" disabled={loading}>
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <span className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
@@ -100,7 +105,7 @@ const LoginPage: React.FC = () => {
               </Button>
             </form>
 
-            <div className="mt-6 space-y-3 animate-fade-in" style={{ animationDelay: '0.25s' }}>
+            <div className="mt-6 space-y-3 animate-fade-in">
               <Link to="/otp-login">
                 <Button variant="outline" className="w-full h-11 border-yellow-400 text-gray-700 hover:bg-yellow-50 hover:text-gray-900 hover:border-yellow-500">
                   <Phone className="w-4 h-4 mr-2" />
@@ -113,14 +118,6 @@ const LoginPage: React.FC = () => {
               </Link>
             </div>
 
-            <div className="mt-6 text-center animate-fade-in" style={{ animationDelay: '0.3s' }}>
-              <p className="text-sm text-muted-foreground">
-                Don't have an account?{' '}
-                <Link to="/register" className="text-primary font-semibold hover:underline transition-colors">
-                  {t('register')}
-                </Link>
-              </p>
-            </div>
           </div>
         </div>
       </main>

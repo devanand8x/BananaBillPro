@@ -1,0 +1,23 @@
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Overrides for local development
+services:
+  identity-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: default
+      APP_LOG_LEVEL: DEBUG
+      SECURITY_COOKIE_SECURE: "false"
+  farmer-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: default
+      APP_LOG_LEVEL: DEBUG
+  billing-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: default
+      APP_LOG_LEVEL: DEBUG
+  analytics-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: default
+      APP_LOG_LEVEL: DEBUG
+  gateway:
+    environment:
+      GATEWAY_LOG_LEVEL: DEBUG

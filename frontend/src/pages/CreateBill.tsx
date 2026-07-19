@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { farmerService, billService } from '@/services/billService';
+import { settingsService, SystemSettings } from '@/services/settingsService';
 import LanguageSwitch from '@/components/LanguageSwitch';
 import { Banana, ArrowLeft, User, Phone, MapPin, Truck, Scale, Calculator } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -22,6 +23,7 @@ const CreateBill: React.FC = () => {
   const [farmerMobile, setFarmerMobile] = useState(prefillMobile);
   const [address, setAddress] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
 
   const [grossWeight, setGrossWeight] = useState<number>(0);
   const [pattiWeight, setPattiWeight] = useState<number>(0);
@@ -30,11 +32,18 @@ const CreateBill: React.FC = () => {
   const [ratePerKg, setRatePerKg] = useState<number>(0);
   const [majuri, setMajuri] = useState<number>(0);
 
-  const netWeight = Math.max(0, grossWeight - pattiWeight - boxCount);
-  const dandaWeight = netWeight * 0.07;
+  const boxWeight = settings?.boxWeightKg ?? 1.0;
+  const dandaPct = settings?.dandaPercentage ?? 0.08;
+
+  const netWeight = Math.max(0, grossWeight - pattiWeight - (boxCount * boxWeight));
+  const dandaWeight = netWeight * dandaPct;
   const finalNetWeight = netWeight + dandaWeight + tutWastage;
   const totalAmount = finalNetWeight * ratePerKg;
   const netAmount = Math.max(0, totalAmount - majuri);
+
+  useEffect(() => {
+    settingsService.getSettings().then(setSettings);
+  }, []);
 
   useEffect(() => {
     if (farmerMobile.length >= 10) {
@@ -69,6 +78,8 @@ const CreateBill: React.FC = () => {
         tutWastage: tutWastage,
         ratePerKg: ratePerKg,
         majuri: majuri,
+        dandaPercentage: dandaPct,
+        boxWeightKg: boxWeight,
       });
 
       toast({ title: 'Bill created successfully!' });
@@ -86,7 +97,7 @@ const CreateBill: React.FC = () => {
       <header className="header-bar">
         <div className="max-w-4xl mx-auto px-4 py-4 flex justify-between items-center">
           <div className="flex items-center gap-3">
-            <Link to="/dashboard"><Button variant="ghost" size="icon" className="hover:bg-muted"><ArrowLeft className="w-10 h-10 text-gray-800" /></Button></Link>
+            <Link to="/dashboard"><Button variant="ghost" size="icon" className="hover:bg-muted"><ArrowLeft className="w-5 h-5 text-gray-800" /></Button></Link>
             <div className="flex items-center gap-3">
               <div className="logo-container w-10 h-10">
                 <Banana className="w-5 h-5 text-primary-foreground" />
@@ -112,7 +123,7 @@ const CreateBill: React.FC = () => {
                 <Label className="form-label">{t('farmerMobile')} *</Label>
                 <div className="relative group">
                   <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                  <Input type="tel" value={farmerMobile} onChange={(e) => setFarmerMobile(e.target.value)} className="input-field pl-11" placeholder="Mobile number" />
+                  <Input type="tel" value={farmerMobile} onChange={(e) => setFarmerMobile(e.target.value.replace(/\D/g, ''))} className="input-field pl-11" placeholder="Mobile number" />
                 </div>
               </div>
               <div>
@@ -136,7 +147,7 @@ const CreateBill: React.FC = () => {
             </div>
           </div>
 
-          <div className="form-section animate-fade-in" style={{ animationDelay: '0.1s' }}>
+          <div className="form-section animate-fade-in">
             <h2 className="text-lg font-semibold mb-5 flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
                 <Scale className="w-4 h-4 text-primary" />
@@ -161,7 +172,7 @@ const CreateBill: React.FC = () => {
                 <Input type="number" value={netWeight.toFixed(2)} readOnly className="input-field bg-muted/50 font-medium" />
               </div>
               <div>
-                <Label className="form-label">{t('dandaWeight')}</Label>
+                <Label className="form-label">{t('dandaWeight')} ({Math.round(dandaPct * 100)}%)</Label>
                 <Input type="number" value={dandaWeight.toFixed(2)} readOnly className="input-field bg-muted/50 font-medium" />
               </div>
               <div>
@@ -175,7 +186,7 @@ const CreateBill: React.FC = () => {
             </div>
           </div>
 
-          <div className="form-section animate-fade-in" style={{ animationDelay: '0.2s' }}>
+          <div className="form-section animate-fade-in">
             <h2 className="text-lg font-semibold mb-5 flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center">
                 <Calculator className="w-4 h-4 text-accent" />

@@ -145,6 +145,16 @@
   h6 {
     @apply font-semibold tracking-tight;
   }
+
+  /* Smooth page transitions — banking-app feel */
+  .page-container, .min-h-screen {
+    animation: pageEnter 0.15s ease-out;
+  }
+
+  @keyframes pageEnter {
+    from { opacity: 0.85; }
+    to { opacity: 1; }
+  }
 }
 
 @layer components {
@@ -219,15 +229,15 @@
 
 @layer utilities {
   .animate-fade-in {
-    animation: fadeIn 0.4s ease-out forwards;
+    animation: fadeIn 0.2s ease-out forwards;
   }
 
   .animate-slide-up {
-    animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 
   .animate-scale-in {
-    animation: scaleIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: scaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 
   .animate-glow {
@@ -236,8 +246,8 @@
 
   @keyframes fadeIn {
     from {
-      opacity: 0;
-      transform: translateY(8px);
+      opacity: 0.6;
+      transform: translateY(4px);
     }
 
     to {
@@ -248,8 +258,8 @@
 
   @keyframes slideUp {
     from {
-      opacity: 0;
-      transform: translateY(24px);
+      opacity: 0.6;
+      transform: translateY(10px);
     }
 
     to {
@@ -260,8 +270,8 @@
 
   @keyframes scaleIn {
     from {
-      opacity: 0;
-      transform: scale(0.92);
+      opacity: 0.7;
+      transform: scale(0.96);
     }
 
     to {
@@ -278,6 +288,31 @@
     to {
       box-shadow: 0 0 30px hsl(var(--primary) / 0.4);
     }
+  }
+
+  /* Responsive Table Stack Utilities */
+  .mobile-card-container {
+    @apply grid grid-cols-1 gap-4 sm:hidden;
+  }
+
+  .desktop-table-container {
+    @apply hidden sm:block;
+  }
+
+  .stack-card {
+    @apply bg-card border border-border/50 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow;
+  }
+
+  .stack-card-row {
+    @apply flex justify-between items-center py-2 border-b border-border/30 last:border-0;
+  }
+
+  .stack-card-label {
+    @apply text-xs font-semibold text-muted-foreground uppercase tracking-wider;
+  }
+
+  .stack-card-value {
+    @apply text-sm font-medium text-foreground;
   }
 }
 

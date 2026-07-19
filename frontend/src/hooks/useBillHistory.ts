@@ -14,7 +14,7 @@ export interface BillFilters {
  * Separates business logic from UI
  */
 export const useBillHistory = () => {
-    const [filters, set Filters] = useState<BillFilters>({
+    const [filters, setFilters] = useState<BillFilters>({
         paymentStatus: 'all',
         searchMobile: '',
         startDate: '',

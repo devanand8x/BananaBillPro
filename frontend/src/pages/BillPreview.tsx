@@ -8,28 +8,40 @@ import { generateBillPDF } from '@/services/exportService';
 import { cloudinaryService } from '@/services/cloudinaryService';
 import { ArrowLeft, Download, Share2, Banana, Printer, CheckCircle } from 'lucide-react';
 import { format } from 'date-fns';
+import type { SystemSettings } from '@/types';
 
 const BillPreview: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { t } = useLanguage();
   const { toast } = useToast();
   const [bill, setBill] = useState<BillWithFarmer | null>(null);
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const billRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const fetchBill = async () => {
+    const controller = new AbortController();
+    const fetchData = async () => {
       if (!id) return;
       try {
-        const data = await billService.getById(id);
-        setBill(data);
+        const [billData, settingsData] = await Promise.all([
+          billService.getById(id),
+          import('@/services/settingsService').then(m => m.settingsService.getSettings())
+        ]);
+        if (!controller.signal.aborted) {
+          setBill(billData);
+          setSettings(settingsData);
+        }
       } catch (error) {
-        console.error('Error fetching bill:', error);
+        // Silently skip if data fetch fails (error handled by UI)
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
-    fetchBill();
+    fetchData();
+    return () => controller.abort();
   }, [id]);
 
   const handleDownloadPDF = async () => {
@@ -56,15 +68,12 @@ const BillPreview: React.FC = () => {
       const filename = `bill_${bill.billNumber}_${Date.now()}`;
       const imageUrl = await cloudinaryService.uploadImage(blob, filename);
 
-      console.log('Image uploaded to Cloudinary:', imageUrl);
-
       // Send Cloudinary URL to backend for WhatsApp
       toast({ title: 'Sending to WhatsApp...' });
       await billService.sendToWhatsApp(id, imageUrl);
 
       toast({ title: 'Bill sent via WhatsApp!', description: 'Farmer will receive the bill image' });
     } catch (error) {
-      console.error('WhatsApp share error:', error);
       toast({ title: 'Error sending via WhatsApp', variant: 'destructive' });
     }
   };
@@ -112,10 +121,12 @@ const BillPreview: React.FC = () => {
   }
 
   // Calculate weights
-  const boxWeight = bill.boxCount ?? 0;
-  const netWeight = bill.netWeight ?? 0;
-  const dandaWeight = bill.dandaWeight ?? 0;
-  const finalNetWeight = bill.finalNetWeight ?? 0;
+  const dandaPct = bill?.dandaPercentage ?? settings?.dandaPercentage ?? 0.08;
+  const boxWeightPerKg = bill?.boxWeightKg ?? settings?.boxWeightKg ?? 1.0;
+
+  const netWeight = bill?.netWeight ?? 0;
+  const dandaWeight = bill?.dandaWeight ?? 0;
+  const finalNetWeight = bill?.finalNetWeight ?? 0;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-muted/30 via-background to-muted/30">
@@ -137,14 +148,13 @@ const BillPreview: React.FC = () => {
           <div className="flex items-center gap-2">
             {/* Payment Status Badge */}
             <span className={`px-3 py-1 rounded-full text-xs font-bold ${bill.paymentStatus === 'PAID' ? 'bg-green-100 text-green-600' :
-              bill.paymentStatus === 'PARTIAL' ? 'bg-yellow-100 text-yellow-600' :
                 'bg-red-100 text-red-600'
               }`}>
-              {bill.paymentStatus === 'PAID' ? 'Paid' : bill.paymentStatus === 'PARTIAL' ? 'Partial' : 'Unpaid'}
+              {bill.paymentStatus === 'PAID' ? 'Paid' : 'Unpaid'}
             </span>
             {/* Mark as Paid / Send Confirmation Button */}
             {bill.paymentStatus === 'PAID' ? (
-              <Button variant="outline" onClick={handleSendConfirmation} className="gap-2 rounded-xl border-2 border-primary hover:border-primary/70 hover:bg-primary/5">
+              <Button variant="outline" onClick={handleSendConfirmation} className="gap-2 rounded-xl border-2 border-primary hover:bg-accent hover:text-accent-foreground hover:border-accent transition-colors">
                 🔔 Send Confirmation
               </Button>
             ) : (
@@ -178,8 +188,12 @@ const BillPreview: React.FC = () => {
               />
             </div>
             <div className="flex-1 text-left">
-              <h1 className="text-3xl font-bold text-[#1B5E20] tracking-wide ml-2">RUCHI BANANA EXPORT</h1>
-              <p className="text-gray-1000 text-large ml-12">Raver, Tal. Raver, Dist. Jalgaon - 425508</p>
+              <h1 className="text-3xl font-bold text-[#1B5E20] tracking-wide ml-2 uppercase">
+                {settings?.shopName || 'RUCHI BANANA EXPORT'}
+              </h1>
+              <p className="text-gray-1000 text-large ml-12">
+                {settings?.shopAddress || 'Raver, Tal. Raver, Dist. Jalgaon - 425508'}
+              </p>
             </div>
           </div>
 
@@ -188,7 +202,7 @@ const BillPreview: React.FC = () => {
 
           {/* Bill Info Row */}
           <div className="flex justify-between mb-1 text-sm">
-            <div>Mo. No.: <strong>9022636114</strong></div>
+            <div>Mo. No.: <strong>{settings?.shopMobile || '9022636114'}</strong></div>
             <div>Bill No.: <strong>{bill.billNumber}</strong></div>
           </div>
           <div className="text-sm mb-4">
@@ -234,15 +248,15 @@ const BillPreview: React.FC = () => {
                   <span className="font-medium">{formatWeight(bill.pattiWeight ?? 0)}</span>
                 </div>
                 <div className="flex justify-between px-3 py-2 text-sm">
-                  <span>(-) Box Weight</span>
-                  <span className="font-medium">{formatWeight(boxWeight)}</span>
+                  <span>(-) {t('boxCount')} ({bill.boxCount ?? 0})</span>
+                  <span className="font-medium">{formatWeight((bill.boxCount ?? 0) * boxWeightPerKg)}</span>
                 </div>
                 <div className="flex justify-between px-3 py-2 text-sm bg-[#E8F5E9]">
                   <span className="font-bold text-[#1B5E20]">Net Weight</span>
                   <span className="font-bold text-[#1B5E20]">{formatWeight(netWeight)}</span>
                 </div>
                 <div className="flex justify-between px-3 py-2 text-sm">
-                  <span>(+) Danda (7%)</span>
+                  <span>(+) {t('dandaWeight')} ({Math.round(dandaPct * 100)}%)</span>
                   <span className="font-medium">{formatWeight(dandaWeight)}</span>
                 </div>
                 <div className="flex justify-between px-3 py-2 text-sm">

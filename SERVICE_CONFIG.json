@@ -1,0 +1,327 @@
+{
+  "_comment": "BananaBillPro Service Configuration Quick Reference",
+  "timestamp": "2026-04-15",
+  "services": {
+    "gateway": {
+      "name": "API Gateway",
+      "port": 8080,
+      "jar": "backend/gateway/target/gateway-1.0.0.jar",
+      "dependencies": [
+        "spring-cloud-starter-gateway",
+        "spring-boot-starter-actuator",
+        "spring-boot-starter-data-redis-reactive"
+      ],
+      "features": ["Rate limiting (Bucket4j)", "Load balancing", "Request routing"],
+      "routes": {
+        "auth": "/api/auth/** -> identity-service:8081",
+        "farmers": "/api/farmers/** -> farmer-service:8082",
+        "bills": "/api/bills/** -> billing-service:8083",
+        "analytics": "/api/analytics/** -> analytics-service:8084"
+      }
+    },
+    "identity": {
+      "name": "Identity Service",
+      "port": 8081,
+      "jar": "backend/identity-service/target/identity-service-1.0.0.jar",
+      "dependencies": [
+        "spring-boot-starter-web",
+        "spring-boot-starter-security",
+        "spring-boot-starter-data-mongodb",
+        "spring-boot-starter-data-redis",
+        "jjwt-api:0.12.6",
+        "jjwt-impl:0.12.6"
+      ],
+      "features": ["JWT authentication", "OTP support", "Token refresh", "RBAC"],
+      "endpoints": {
+        "register": "POST /auth/register",
+        "login": "POST /auth/login",
+        "refresh": "POST /auth/refresh",
+        "validate": "POST /auth/validate"
+      }
+    },
+    "farmer": {
+      "name": "Farmer Service",
+      "port": 8082,
+      "jar": "backend/farmer-service/target/farmer-service-1.0.0.jar",
+      "dependencies": [
+        "spring-boot-starter-web",
+        "spring-boot-starter-data-mongodb"
+      ],
+      "features": ["Farmer CRUD", "Search", "Profile management"],
+      "endpoints": {
+        "list": "GET /farmers",
+        "create": "POST /farmers",
+        "get": "GET /farmers/{id}",
+        "update": "PUT /farmers/{id}",
+        "search": "GET /farmers/search?mobile={mobile}"
+      }
+    },
+    "billing": {
+      "name": "Billing Service",
+      "port": 8083,
+      "jar": "backend/billing-service/target/billing-service-1.0.0.jar",
+      "dependencies": [
+        "spring-boot-starter-web",
+        "spring-boot-starter-data-mongodb",
+        "spring-boot-starter-amqp"
+      ],
+      "features": ["Bill calculation", "Payment tracking", "Event publishing"],
+      "calculations": {
+        "netWeight": "grossWeight - taareWeight",
+        "chargeableWeight": "netWeight - tutWastage",
+        "amount": "chargeableWeight × ratePerKg",
+        "deductions": "(danda × amount / 100) + majuri",
+        "finalAmount": "amount - deductions"
+      },
+      "events": ["bill.created", "bill.paid", "bill.partially_paid", "payment.recorded"]
+    },
+    "analytics": {
+      "name": "Analytics Service",
+      "port": 8084,
+      "jar": "backend/analytics-service/target/analytics-service-1.0.0.jar",
+      "dependencies": [
+        "spring-boot-starter-web",
+        "spring-boot-starter-data-mongodb",
+        "spring-boot-starter-amqp"
+      ],
+      "features": ["Report generation", "Metrics aggregation", "Event consumption"],
+      "endpoints": {
+        "daily_stats": "GET /analytics/stats/today",
+        "total_stats": "GET /analytics/stats/total",
+        "pending_bills": "GET /analytics/stats/unpaid",
+        "farmer_metrics": "GET /analytics/farmers/{id}/metrics"
+      }
+    }
+  },
+  "databases": {
+    "mongodb": {
+      "version": 5.0,
+      "port": 27017,
+      "host": "mongodb",
+      "database": "bananabill",
+      "replicaSet": "rs0",
+      "replicaSetNodes": ["mongo1:27017", "mongo2:27017", "mongo3:27017"],
+      "driver": "Spring Data MongoDB",
+      "collections": [
+        "users",
+        "farmers",
+        "bills",
+        "payments",
+        "analytics_events",
+        "reports"
+      ],
+      "docker_image": "mongo:5.0",
+      "persistence": "mongodb_data volume"
+    },
+    "redis": {
+      "version": 7,
+      "port": 6379,
+      "host": "redis",
+      "mode": "standalone",
+      "persistence": "AOF (Append-Only File)",
+      "docker_image": "redis:7-alpine",
+      "volume": "redis_data",
+      "use_cases": [
+        "Token caching (Identity service)",
+        "Rate limit buckets (Gateway)",
+        "Session storage",
+        "Cache layer (L2)"
+      ]
+    }
+  },
+  "infrastructure": {
+    "docker": {
+      "build_base": "maven:3.8.5-eclipse-temurin-17-alpine",
+      "runtime_base": "eclipse-temurin:17-jre-alpine",
+      "strategy": "Multi-stage build (compile + runtime)",
+      "health_check_path": "/api/actuator/health",
+      "health_check_interval": "30s"
+    },
+    "kubernetes": {
+      "deployment": "k8s/deployment.yaml",
+      "service": "k8s/service.yaml",
+      "hpa": "k8s/hpa.yaml",
+      "rbac": "k8s/rbac-and-network-policy.yaml",
+      "replicas": {
+        "min": 3,
+        "max": 10,
+        "rolling_update": {
+          "max_surge": 1,
+          "max_unavailable": 0
+        }
+      },
+      "scaling": {
+        "cpu_threshold": "70%",
+        "memory_threshold": "80%"
+      },
+      "secrets": [
+        "mongodb-secrets",
+        "jwt-secrets",
+        "twilio-secrets"
+      ],
+      "config_maps": [
+        "app-config"
+      ]
+    },
+    "nginx": {
+      "config": "nginx/nginx.conf",
+      "port": 80,
+      "worker_processes": "auto",
+      "worker_connections": 2048,
+      "gzip": "enabled",
+      "security_headers": [
+        "X-Frame-Options: SAMEORIGIN",
+        "X-Content-Type-Options: nosniff",
+        "X-XSS-Protection: 1; mode=block",
+        "Content-Security-Policy: self + CDN",
+        "Referrer-Policy: strict-origin-when-cross-origin"
+      ],
+      "issues": [
+        "⚠️ HTTPS not configured",
+        "⚠️ No TLS certificates",
+        "⚠️ No HSTS headers"
+      ]
+    }
+  },
+  "frontend": {
+    "framework": "React 18.3.1",
+    "language": "TypeScript 5.8.3",
+    "build_tool": "Vite 7.3.1",
+    "port_dev": 5173,
+    "css": "Tailwind CSS 3.4.17",
+    "major_dependencies": [
+      "React Router 6.30.1",
+      "TanStack Query 5.83.0",
+      "React Hook Form 7.61.1",
+      "Zod 3.25.76",
+      "Axios 1.13.2",
+      "Recharts 2.15.4",
+      "Radix UI (30 packages)",
+      "Lucide React 0.462.0"
+    ],
+    "testing": {
+      "unit": "Vitest 4.0.17",
+      "e2e": "Playwright 1.57.0",
+      "coverage_tool": "V8"
+    },
+    "pwa": "Vite Plugin PWA 1.2.0"
+  },
+  "build_and_deployment": {
+    "backend_build": {
+      "command": "mvn clean package -DskipTests",
+      "time_estimate": "2-3 minutes",
+      "output_location": "*/target/*.jar"
+    },
+    "frontend_build": {
+      "command": "npm run build",
+      "output_location": "frontend/dist/",
+      "optimization": [
+        "Tree-shaking",
+        "Code-splitting",
+        "CSS extraction",
+        "Image optimization"
+      ]
+    },
+    "startup": {
+      "script": "start-backend.sh",
+      "steps": [
+        "docker-compose up (MongoDB + Redis)",
+        "mvn clean package",
+        "Start gateway:8080",
+        "Start identity:8081",
+        "Start farmer:8082",
+        "Start billing:8083",
+        "Start analytics:8084"
+      ],
+      "total_time": "~5 minutes"
+    },
+    "kubernetes_deployment": {
+      "steps": [
+        "Create K8s secrets",
+        "Deploy manifests (kubectl apply)",
+        "Verify HPA",
+        "Monitor logs"
+      ]
+    }
+  },
+  "testing": {
+    "unit_tests": {
+      "location": "backend/monolith/src/test/java/",
+      "framework": "JUnit 5 + Testcontainers",
+      "count": 23,
+      "coverage": "40% (target: 75%)",
+      "categories": [
+        "Security (6 tests)",
+        "Services (4 tests)",
+        "Controllers (1 test)",
+        "Repositories (2 tests)",
+        "Integration (1 test)",
+        "Performance (1 test)"
+      ],
+      "testcontainers": ["MongoDB", "Redis"]
+    },
+    "e2e_tests": {
+      "location": "frontend/e2e/",
+      "framework": "Playwright 1.57.0",
+      "browsers": ["Chrome", "Firefox", "WebKit"],
+      "test_files": [
+        "login.spec.ts",
+        "register.spec.ts",
+        "navigation.spec.ts",
+        "responsive.spec.ts"
+      ]
+    },
+    "load_tests": {
+      "location": "tests/load/",
+      "framework": "k6",
+      "scenarios": [
+        "Login and Create Bill (weight: 2)",
+        "View Analytics and Stats (weight: 5)",
+        "Search and Filter Bills (weight: 3)"
+      ],
+      "variables": [
+        "VU range",
+        "Ramp-up duration",
+        "Test duration",
+        "Metrics (RT, errors, throughput)"
+      ]
+    }
+  },
+  "critical_issues": {
+    "security": [
+      {
+        "severity": "🔴 CRITICAL",
+        "issue": "JWT_SECRET hardcoded in Dockerfile",
+        "solution": "Use K8s secrets instead"
+      },
+      {
+        "severity": "🔴 CRITICAL",
+        "issue": "No HTTPS/TLS configured",
+        "solution": "Add SSL certificates to Nginx, enable HSTS"
+      },
+      {
+        "severity": "🔴 CRITICAL",
+        "issue": "TWILIO_AUTH_TOKEN exposed (.env)",
+        "solution": "Remove from git, use K8s secrets"
+      }
+    ],
+    "quality": [
+      {
+        "severity": "🟡 MEDIUM",
+        "issue": "Test coverage only 40%",
+        "target": "75% minimum",
+        "solution": "Focus on billing logic, security, edge cases"
+      }
+    ]
+  },
+  "version_summary": {
+    "java": 17,
+    "spring_boot": "3.2.9",
+    "spring_cloud": "2023.0.3",
+    "react": "18.3.1",
+    "typescript": "5.8.3",
+    "mongodb": 5.0,
+    "redis": 7.0,
+    "kubernetes": "v1.x (modern)"
+  }
+}

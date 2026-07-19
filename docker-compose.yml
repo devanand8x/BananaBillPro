@@ -1,0 +1,466 @@
+# ===================================================================
+# BananaBillPro — Docker Compose Full Stack (Production Hardened)
+# ===================================================================
+# Usage:
+#   cp .env.example .env          # Configure environment variables
+#   docker compose up -d          # Start all services
+#   docker compose logs -f        # Watch logs
+#   docker compose down           # Stop all services
+#
+# URLs:
+#   Frontend:  http://localhost
+#   Gateway:   http://localhost:8080
+#   Zipkin:    http://localhost:9411
+#   RabbitMQ:  http://localhost:15672
+# ===================================================================
+
+services:
+
+  # ======================== INFRASTRUCTURE ========================
+
+  mongodb:
+    image: mongo:7
+    container_name: bananabill-mongodb
+    restart: unless-stopped
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-bananabill}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-changeme}
+    # Replica set required for MongoDB transactions (@Transactional)
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--auth", "--keyFile", "/etc/mongo-keyfile"]
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+      - ./scripts/mongo-keyfile:/etc/mongo-keyfile:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--username", "${MONGO_INITDB_ROOT_USERNAME:-bananabill}", "--password", "${MONGO_INITDB_ROOT_PASSWORD:-changeme}", "--authenticationDatabase", "admin", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # MongoDB replica set initializer (runs once then exits)
+  mongo-init-replica:
+    image: mongo:7
+    container_name: bananabill-mongo-init
+    restart: "no"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    entrypoint: >
+      mongosh --host mongodb --username ${MONGO_INITDB_ROOT_USERNAME:-bananabill}
+      --password ${MONGO_INITDB_ROOT_PASSWORD:-changeme} --authenticationDatabase admin
+      --eval 'try { rs.initiate({_id:"rs0", members:[{_id:0, host:"mongodb:27017"}]}) } catch(e) { rs.status() }'
+    networks:
+      - bananabill-net
+
+  # Daily MongoDB backup (runs mongodump every 24 hours)
+  mongodb-backup:
+    image: mongo:7
+    container_name: bananabill-backup
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGO_HOST: mongodb
+      MONGO_PORT: 27017
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-bananabill}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-changeme}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-banana_bill_learning}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+    volumes:
+      - mongodb_backups:/backups/mongodb
+      - ./scripts/mongodb-backup.sh:/scripts/mongodb-backup.sh:ro
+    # Run backup every 24 hours
+    entrypoint: >
+      bash -c "chmod +x /scripts/mongodb-backup.sh && while true; do
+        /scripts/mongodb-backup.sh;
+        echo 'Next backup in 24 hours...';
+        sleep 86400;
+      done"
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  redis:
+    image: redis:7-alpine
+    container_name: bananabill-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:-changeme}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-changeme}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 300M
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: bananabill-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-bananabill}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-changeme}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: bananabill-zipkin
+    restart: unless-stopped
+    ports:
+      - "9411:9411"
+    environment:
+      - STORAGE_TYPE=mem
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9411/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # ======================== BACKEND SERVICES ========================
+
+  identity-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prebuilt
+      args:
+        SERVICE: identity-service
+    container_name: bananabill-identity
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MONGODB_URI: ${MONGODB_URI_IDENTITY:-${MONGODB_URI}}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-changeme}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-bananabill}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASS:-changeme}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ACCESS_EXPIRATION: ${JWT_ACCESS_EXPIRATION:-900000}
+      JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION:-604800000}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_SAMPLE_RATE: ${TRACING_SAMPLE_RATE:-0.1}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+      # false inside Docker (HTTP internal); set true in prod .env (HTTPS via nginx)
+      SECURITY_COOKIE_SECURE: ${SECURITY_COOKIE_SECURE:-false}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+      CLOUDINARY_UPLOAD_PRESET: ${CLOUDINARY_UPLOAD_PRESET}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  farmer-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prebuilt
+      args:
+        SERVICE: farmer-service
+    container_name: bananabill-farmer
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      SERVER_PORT: 8082
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MONGODB_URI: ${MONGODB_URI_FARMER:-${MONGODB_URI}}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-changeme}
+      JWT_SECRET: ${JWT_SECRET}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_SAMPLE_RATE: ${TRACING_SAMPLE_RATE:-0.1}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  billing-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prebuilt
+      args:
+        SERVICE: billing-service
+    container_name: bananabill-billing
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      SERVER_PORT: 8083
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MONGODB_URI: ${MONGODB_URI}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-changeme}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-bananabill}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASS:-changeme}
+      JWT_SECRET: ${JWT_SECRET}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_SAMPLE_RATE: ${TRACING_SAMPLE_RATE:-0.1}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
+      CLOUDINARY_UPLOAD_PRESET: ${CLOUDINARY_UPLOAD_PRESET}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  analytics-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prebuilt
+      args:
+        SERVICE: analytics-service
+    container_name: bananabill-analytics
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      SERVER_PORT: 8084
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MONGODB_URI: ${MONGODB_URI_ANALYTICS:-${MONGODB_URI}}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-changeme}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-bananabill}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASS:-changeme}
+      JWT_SECRET: ${JWT_SECRET}
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_SAMPLE_RATE: ${TRACING_SAMPLE_RATE:-0.1}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prebuilt
+      args:
+        SERVICE: gateway
+    container_name: bananabill-gateway
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    environment:
+      SERVER_PORT: 8080
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MONGODB_URI: ${MONGODB_URI_GATEWAY}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-changeme}
+      JWT_SECRET: ${JWT_SECRET}
+      # --- Service Discovery (Docker DNS) ---
+      AUTH_SERVICE_URL: http://identity-service:8081
+      FARMER_SERVICE_URL: http://farmer-service:8082
+      BILLING_SERVICE_URL: http://billing-service:8083
+      ANALYTICS_SERVICE_URL: http://analytics-service:8084
+      FRONTEND_URL: http://frontend:80
+      # --- Observability ---
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_SAMPLE_RATE: ${TRACING_SAMPLE_RATE:-0.1}
+      GATEWAY_LOG_LEVEL: ${GATEWAY_LOG_LEVEL:-INFO}
+      HTTP_LOG_LEVEL: ${HTTP_LOG_LEVEL:-INFO}
+      # --- CORS ---
+      CORS_ORIGINS: ${CORS_ORIGINS}
+    depends_on:
+      identity-service:
+        condition: service_healthy
+      farmer-service:
+        condition: service_healthy
+      billing-service:
+        condition: service_healthy
+      analytics-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # ======================== FRONTEND ========================
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: bananabill-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - bananabill-net
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+# ======================== VOLUMES ========================
+volumes:
+  mongodb_data:
+    driver: local
+  mongodb_config:
+    driver: local
+  mongodb_backups:
+    driver: local
+  redis_data:
+    driver: local
+  rabbitmq_data:
+    driver: local
+
+# ======================== NETWORK ========================
+networks:
+  bananabill-net:
+    driver: bridge
+    name: bananabill-network

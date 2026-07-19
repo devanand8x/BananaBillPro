@@ -1,0 +1,46 @@
+# ===================================================================
+# BananaBillPro — Pre-Built JAR Dockerfile (no Maven inside Docker)
+# ===================================================================
+# Requires: mvn package -DskipTests already run locally
+# Usage: docker build --build-arg SERVICE=billing-service -f Dockerfile.prebuilt .
+# ===================================================================
+
+FROM eclipse-temurin:17-jre-alpine
+
+ARG SERVICE=gateway
+
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN apk add --no-cache curl tzdata
+
+ENV TZ=Asia/Kolkata
+WORKDIR /app
+
+# Copy ALL target jars for the service (handles both *-exec.jar and *.jar)
+COPY ${SERVICE}/target/*.jar /tmp/jars/
+
+# Pick the right JAR: prefer *-exec.jar, fallback to largest non-original JAR
+RUN exec_jar=$(find /tmp/jars -name "*-exec.jar" | head -1) && \
+    if [ -n "$exec_jar" ]; then \
+      cp "$exec_jar" app.jar; \
+    else \
+      cp $(ls -S /tmp/jars/*.jar | grep -v ".original" | head -1) app.jar; \
+    fi && \
+    rm -rf /tmp/jars && \
+    echo "Using JAR: $(ls -lh app.jar)"
+
+RUN chown -R appuser:appgroup /app
+USER appuser
+
+ENV JAVA_OPTS="\
+  -XX:+UseContainerSupport \
+  -XX:MaxRAMPercentage=75.0 \
+  -XX:InitialRAMPercentage=50.0 \
+  -XX:+ExitOnOutOfMemoryError \
+  -XX:+UseG1GC \
+  -XX:+UseStringDeduplication \
+  -Djava.security.egd=file:/dev/./urandom \
+  -Dfile.encoding=UTF-8"
+
+EXPOSE 8080
+
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

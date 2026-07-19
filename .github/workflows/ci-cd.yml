@@ -1,0 +1,342 @@
+name: BananaBillPro CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/bananabillpro
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # ──────────────────────────────────────────────
+  # 1. Backend — Maven compile + test (Java 17)
+  # ──────────────────────────────────────────────
+  backend-build:
+    name: Backend Build & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Cache Maven dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('backend/**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      - name: Compile
+        run: ./mvnw compile -B -q
+
+      - name: Run tests
+        run: ./mvnw test -B
+
+      - name: Package (skip tests)
+        run: ./mvnw package -B -DskipTests
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jars
+          path: backend/**/target/*.jar
+          retention-days: 1
+
+  # ──────────────────────────────────────────────
+  # 2. Frontend — npm ci + TypeScript check + build
+  # ──────────────────────────────────────────────
+  frontend-build:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache node_modules
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-node-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  # ──────────────────────────────────────────────
+  # 3. Docker — Build & push images (main only)
+  # ──────────────────────────────────────────────
+  docker-build:
+    name: Docker Build & Push
+    runs-on: ubuntu-latest
+    needs: [backend-build, frontend-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download backend artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-jars
+          path: backend/
+
+      - name: Download frontend artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push identity-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend/identity-service
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/identity-service:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/identity-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push farmer-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend/farmer-service
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/farmer-service:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/farmer-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push billing-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend/billing-service
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/billing-service:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/billing-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push analytics-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend/analytics-service
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/analytics-service:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/analytics-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push gateway
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend/gateway
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/gateway:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/gateway:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/frontend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/frontend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push nginx
+        uses: docker/build-push-action@v5
+        with:
+          context: ./nginx
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/nginx:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/nginx:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ──────────────────────────────────────────────
+  # 4. Deploy to Staging (develop push only)
+  # ──────────────────────────────────────────────
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [backend-build, frontend-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    environment: staging
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Configure kubectl for staging
+        run: |
+          echo "${{ secrets.STAGING_KUBECONFIG }}" | base64 -d > /tmp/kubeconfig
+          echo "KUBECONFIG=/tmp/kubeconfig" >> $GITHUB_ENV
+
+      - name: Deploy to staging environment
+        env:
+          KUBECONFIG: /tmp/kubeconfig
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          echo "============================================"
+          echo "  Deploying to STAGING environment"
+          echo "  Commit: ${IMAGE_TAG}"
+          echo "  Branch: develop"
+          echo "============================================"
+
+          NAMESPACE=bananabill-staging
+          SERVICES="identity-service farmer-service billing-service analytics-service gateway"
+
+          for SERVICE in $SERVICES; do
+            echo "→ Updating $SERVICE to ${IMAGE_TAG}..."
+            kubectl set image deployment/${SERVICE} \
+              ${SERVICE}=${{ env.IMAGE_PREFIX }}/${SERVICE}:${IMAGE_TAG} \
+              -n ${NAMESPACE}
+          done
+
+          echo ""
+          echo "Waiting for rollouts to complete..."
+          for SERVICE in $SERVICES; do
+            kubectl rollout status deployment/${SERVICE} -n ${NAMESPACE} --timeout=300s
+          done
+
+          echo "✅ Staging deployment complete!"
+
+  # ──────────────────────────────────────────────
+  # 5. Deploy to Production (main push, manual approval)
+  # ──────────────────────────────────────────────
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [docker-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Configure kubectl for production
+        run: |
+          echo "${{ secrets.PRODUCTION_KUBECONFIG }}" | base64 -d > /tmp/kubeconfig
+          echo "KUBECONFIG=/tmp/kubeconfig" >> $GITHUB_ENV
+
+      - name: Deploy to production environment
+        env:
+          KUBECONFIG: /tmp/kubeconfig
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          echo "============================================"
+          echo "  Deploying to PRODUCTION environment"
+          echo "  Commit: ${IMAGE_TAG}"
+          echo "  Branch: main"
+          echo "============================================"
+
+          NAMESPACE=bananabill-production
+          SERVICES="identity-service farmer-service billing-service analytics-service gateway"
+
+          for SERVICE in $SERVICES; do
+            echo "→ Updating $SERVICE to ${IMAGE_TAG}..."
+            kubectl set image deployment/${SERVICE} \
+              ${SERVICE}=${{ env.IMAGE_PREFIX }}/${SERVICE}:${IMAGE_TAG} \
+              -n ${NAMESPACE}
+          done
+
+          echo ""
+          echo "Waiting for rollouts to complete..."
+          FAILED=0
+          for SERVICE in $SERVICES; do
+            if ! kubectl rollout status deployment/${SERVICE} -n ${NAMESPACE} --timeout=300s; then
+              echo "❌ $SERVICE rollout FAILED — initiating rollback..."
+              kubectl rollout undo deployment/${SERVICE} -n ${NAMESPACE}
+              FAILED=1
+            fi
+          done
+
+          if [ "$FAILED" -eq 1 ]; then
+            echo "❌ Production deployment had failures. Check rolled-back services."
+            exit 1
+          fi
+
+          echo "✅ Production deployment complete!"
+
+      - name: Verify deployment health
+        if: success()
+        env:
+          KUBECONFIG: /tmp/kubeconfig
+        run: |
+          NAMESPACE=bananabill-production
+          echo "Verifying pod health..."
+          kubectl get pods -n ${NAMESPACE} -o wide
+          echo ""
+          echo "Checking all pods are Ready..."
+          kubectl wait --for=condition=Ready pods --all -n ${NAMESPACE} --timeout=120s
+          echo "✅ All pods healthy!"

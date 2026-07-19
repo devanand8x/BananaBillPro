@@ -1,0 +1,26 @@
+# Production Profile Configuration
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+rate:
+  limit:
+    enabled: true
+
+management:
+  health:
+    redis:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+logging:
+  level:
+    com.bananabill: ${APP_LOG_LEVEL:INFO}
+    org.springframework.data.mongodb: WARN
+    org.mongodb.driver: WARN

@@ -1,0 +1,42 @@
+# Test profile — disables external infrastructure dependencies
+# Used by BillServiceIntegrationTest and other @SpringBootTest tests
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  data:
+    mongodb:
+      # Use embedded MongoDB (flapdoodle) for integration tests — no real MongoDB needed
+      uri: ${MONGODB_URI:mongodb://localhost:27017/banana_bill_test}
+      auto-index-creation: true
+      database: banana_bill_test
+  rabbitmq:
+    host: localhost
+    port: 5672
+  cache:
+    type: simple
+
+# Disable Redis auto-configuration in tests
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+jwt:
+  secret: MyDevelopmentSecretKeyForJWTTokenGenerationMustBeAtLeast256BitsLong123456
+
+management:
+  health:
+    redis:
+      enabled: false
+    rabbit:
+      enabled: false
+
+# Disable tracing in tests — no Zipkin needed
+management.tracing:
+  enabled: false
+  sampling.probability: 0.0
+
+logging:
+  level:
+    com.bananabill: DEBUG
+    org.springframework: WARN

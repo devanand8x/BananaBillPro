@@ -1,0 +1,13 @@
+# Production Profile Configuration
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+logging:
+  level:
+    org.springframework.cloud.gateway: ${GATEWAY_LOG_LEVEL:WARN}
+    org.springframework.http.server.reactive: ${HTTP_LOG_LEVEL:WARN}
+    org.springframework.data.mongodb: WARN
+    org.mongodb.driver: WARN

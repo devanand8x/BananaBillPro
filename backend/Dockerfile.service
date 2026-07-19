@@ -1,0 +1,71 @@
+# ===================================================================
+# BananaBillPro — Per-Service Dockerfile (used by docker-compose)
+# ===================================================================
+# Usage: docker build --build-arg SERVICE=billing-service -f Dockerfile.service .
+# ===================================================================
+
+# ============ Stage 1: Build ALL modules ============
+FROM maven:3.9-eclipse-temurin-17-alpine AS build
+WORKDIR /app
+
+# Copy parent POM + all module POMs first (for dependency caching)
+COPY pom.xml .
+COPY common/pom.xml common/pom.xml
+COPY billing-service/pom.xml billing-service/pom.xml
+COPY farmer-service/pom.xml farmer-service/pom.xml
+COPY analytics-service/pom.xml analytics-service/pom.xml
+COPY identity-service/pom.xml identity-service/pom.xml
+COPY gateway/pom.xml gateway/pom.xml
+COPY monolith/pom.xml monolith/pom.xml
+
+# Download dependencies (cached unless POMs change)
+RUN mvn dependency:go-offline -B -q || true
+
+# Copy source code
+COPY common/src common/src
+COPY billing-service/src billing-service/src
+COPY farmer-service/src farmer-service/src
+COPY analytics-service/src analytics-service/src
+COPY identity-service/src identity-service/src
+COPY gateway/src gateway/src
+COPY monolith/src monolith/src
+
+# Build arg — which service to package
+ARG SERVICE=gateway
+
+# Build target service + common dependency
+RUN mvn clean package -pl common,${SERVICE} -am -DskipTests -B -q
+
+# ============ Stage 2: Runtime ============
+FROM eclipse-temurin:17-jre-alpine AS runtime
+
+ARG SERVICE=gateway
+
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN apk add --no-cache curl tzdata
+
+ENV TZ=Asia/Kolkata
+WORKDIR /app
+
+# Copy the specific service JAR
+COPY --from=build /app/${SERVICE}/target/*-exec.jar app.jar 
+
+# Fallback: if no -exec.jar, try regular .jar
+RUN if [ ! -f app.jar ] || [ "$(stat -c%s app.jar 2>/dev/null || echo 0)" -eq 0 ]; then \
+      cp /app/${SERVICE}/target/*.jar app.jar 2>/dev/null || true; \
+    fi
+
+RUN chown -R appuser:appgroup /app
+USER appuser
+
+ENV JAVA_OPTS="\
+  -XX:+UseContainerSupport \
+  -XX:MaxRAMPercentage=75.0 \
+  -XX:InitialRAMPercentage=50.0 \
+  -XX:+ExitOnOutOfMemoryError \
+  -XX:+UseG1GC \
+  -XX:+UseStringDeduplication \
+  -Djava.security.egd=file:/dev/./urandom \
+  -Dfile.encoding=UTF-8"
+
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

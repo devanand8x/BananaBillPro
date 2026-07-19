@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/services/apiClient';
+import type { Bill, CreateBillInput } from '@/types';
 
 // ============================================================
 // QUERY KEYS - Centralized key management for cache invalidation
@@ -31,35 +32,9 @@ export const queryKeys = {
 };
 
 // ============================================================
-// BILL INTERFACES
+// DASHBOARD STATS (local to this hook — shape differs from DashboardStats in types)
 // ============================================================
-interface Bill {
-    id: string;
-    billNumber: string;
-    farmerId: string;
-    farmer: {
-        name: string;
-        mobileNumber: string;
-    };
-    grossWeight: number;
-    netWeight: number;
-    netAmount: number;
-    paymentStatus: 'PAID' | 'UNPAID' | 'PARTIAL';
-    createdAt: string;
-}
-
-interface CreateBillRequest {
-    farmerId: string;
-    vehicleNumber?: string | null;
-    grossWeight: number;
-    pattiWeight: number;
-    boxCount: number;
-    tutWastage: number;
-    ratePerKg: number;
-    majuri: number;
-}
-
-interface DashboardStats {
+interface HookDashboardStats {
     todayCount: number;
     totalCount: number;
     unpaidCount: number;
@@ -137,7 +112,7 @@ export function useCreateBill() {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: async (data: CreateBillRequest) => {
+        mutationFn: async (data: CreateBillInput) => {
             const response = await apiClient.post('/bills', data);
             return response.data.data || response.data;
         },
@@ -156,7 +131,7 @@ export function useUpdateBill() {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: async ({ id, data }: { id: string; data: CreateBillRequest }) => {
+        mutationFn: async ({ id, data }: { id: string; data: CreateBillInput }) => {
             const response = await apiClient.put(`/bills/${id}`, data);
             return response.data.data || response.data;
         },
@@ -234,7 +209,7 @@ export function useMarkAsPaid() {
 export function useDashboardStats() {
     return useQuery({
         queryKey: queryKeys.dashboardStats(),
-        queryFn: async (): Promise<DashboardStats> => {
+        queryFn: async (): Promise<HookDashboardStats> => {
             // Parallel fetches
             const [todayRes, totalRes, unpaidRes] = await Promise.all([
                 apiClient.get('/bills/stats/today'),

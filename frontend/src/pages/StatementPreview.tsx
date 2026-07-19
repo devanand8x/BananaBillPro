@@ -68,8 +68,6 @@ const StatementPreview: React.FC = () => {
                 logging: false,
             });
 
-            console.log('Canvas captured:', canvas.width, 'x', canvas.height);
-
             // Convert to blob with null check
             const blob = await new Promise<Blob | null>((resolve) => {
                 canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);
@@ -79,14 +77,10 @@ const StatementPreview: React.FC = () => {
                 throw new Error('Failed to create image blob');
             }
 
-            console.log('Blob created:', blob.size, 'bytes');
-
             // Upload to Cloudinary using the service
             toast({ title: 'Uploading to cloud...' });
             const filename = `statement_${farmer.name.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}`;
             const imageUrl = await cloudinaryService.uploadImage(blob, filename);
-
-            console.log('Upload successful:', imageUrl);
 
             // Send via backend WhatsApp API (Twilio) - like individual bills
             toast({ title: 'Sending to WhatsApp...' });
@@ -98,11 +92,9 @@ const StatementPreview: React.FC = () => {
                 imageUrl
             );
 
-            console.log('Statement sent via WhatsApp!');
             toast({ title: 'Statement sent successfully!' });
         } catch (error: unknown) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            console.error('Error sharing statement:', error);
 
             // Fallback: Open WhatsApp with text message
             const whatsappMessage = `🍌 *BANANA BILL STATEMENT*\n\n👤 ${farmer.name}\n📊 ${bills.length} Bills\n💰 Total: ₹${formatCurrency(totalAmount)}`;

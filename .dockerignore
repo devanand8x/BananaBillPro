@@ -1,0 +1,41 @@
+# Version control
+.git
+.github
+
+# Environment files
+.env
+.env.*
+
+# Dependencies (rebuilt inside container)
+node_modules
+**/node_modules
+
+# Build artifacts
+target
+**/target
+
+# Documentation
+*.md
+docs/
+
+# Infrastructure / deployment configs
+k8s/
+scripts/
+
+# IDE files
+.idea
+.vscode
+
+# Logs and temp files
+*.log
+*.tmp
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test & load-test data
+load-tests/
+tests/
+k6.zip

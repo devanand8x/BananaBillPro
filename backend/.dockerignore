@@ -1,0 +1,34 @@
+# Dependencies & build output
+target/
+node_modules/
+dist/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Git
+.git/
+.gitignore
+
+# Environment files (secrets!)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test outputs
+coverage/
+test_output.txt
+build_output.txt
+
+# Documentation
+*.md
+docs/

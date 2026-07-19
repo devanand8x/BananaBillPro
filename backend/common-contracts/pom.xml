@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.bananabill</groupId>
+        <artifactId>banana-bill-parent</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>common-contracts</artifactId>
+    <name>common-contracts</name>
+    <description>
+        BananaBillPro — Service Contracts Layer
+
+        This module defines the PUBLIC API CONTRACTS between all microservices.
+        It contains ONLY:
+          - DTOs (request/response objects crossing service boundaries)
+          - Domain Events (for async event-driven communication)
+          - Domain Exceptions (shared error types)
+          - Service Interfaces (IBillService, IFarmerService, etc.)
+
+        RULES:
+          1. NO Spring Data / MongoDB dependencies (no @Document, no repositories)
+          2. NO Spring Security dependencies
+          3. NO business logic implementations
+          4. Any service that consumes another service's contract depends on THIS module only
+          5. Changes here are BREAKING CHANGES — version carefully
+
+        Dependency chain:
+          common-contracts (this module)
+              ↑
+          common (infrastructure: models, repos, security, config)
+              ↑
+          billing-service, farmer-service, identity-service, analytics-service
+    </description>
+
+    <dependencies>
+        <!-- Validation annotations (@NotBlank, @Valid, etc.) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- Spring Web (HttpStatus used in domain exceptions) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- JSON serialization -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <!-- Reduce boilerplate -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- This is a library JAR, not a Spring Boot executable — skip repackage -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

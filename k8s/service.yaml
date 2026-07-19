@@ -1,0 +1,123 @@
+# ===================================================================
+# 🍌 BananaBillPro — K8s Services (ClusterIP per microservice)
+# ===================================================================
+# Internal DNS names:
+#   gateway.default.svc.cluster.local:8080
+#   identity-service.default.svc.cluster.local:8081
+#   farmer-service.default.svc.cluster.local:8082
+#   billing-service.default.svc.cluster.local:8083
+#   analytics-service.default.svc.cluster.local:8084
+# ===================================================================
+
+# --- Gateway (exposed externally via Ingress) ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/part-of: bananabill
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
+
+---
+# --- Identity/Auth Service ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-service
+  labels:
+    app.kubernetes.io/name: identity-service
+    app.kubernetes.io/part-of: bananabill
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: identity-service
+  ports:
+  - name: http
+    port: 8081
+    targetPort: 8081
+    protocol: TCP
+
+---
+# --- Farmer Service ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: farmer-service
+  labels:
+    app.kubernetes.io/name: farmer-service
+    app.kubernetes.io/part-of: bananabill
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: farmer-service
+  ports:
+  - name: http
+    port: 8082
+    targetPort: 8082
+    protocol: TCP
+
+---
+# --- Billing Service ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: billing-service
+  labels:
+    app.kubernetes.io/name: billing-service
+    app.kubernetes.io/part-of: bananabill
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: billing-service
+  ports:
+  - name: http
+    port: 8083
+    targetPort: 8083
+    protocol: TCP
+
+---
+# --- Analytics Service ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: analytics-service
+  labels:
+    app.kubernetes.io/name: analytics-service
+    app.kubernetes.io/part-of: bananabill
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: analytics-service
+  ports:
+  - name: http
+    port: 8084
+    targetPort: 8084
+    protocol: TCP
+
+---
+# --- Zipkin (Tracing UI) ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zipkin-service
+  labels:
+    app.kubernetes.io/name: zipkin
+    app.kubernetes.io/part-of: bananabill
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: zipkin
+  ports:
+  - name: http
+    port: 9411
+    targetPort: 9411
+    protocol: TCP

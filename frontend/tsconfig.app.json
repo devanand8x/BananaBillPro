@@ -28,7 +28,7 @@
     "strictPropertyInitialization": true,
     "noImplicitReturns": true,
     "noUncheckedIndexedAccess": true,
-    "baseUrl": ".",
+    "baseUrl": "./",
     "paths": {
       "@/*": [
         "./src/*"

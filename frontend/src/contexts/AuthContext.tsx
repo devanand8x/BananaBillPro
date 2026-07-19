@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useToast } from '@/hooks/use-toast';
-import apiClient, { setTokens, clearTokens, getAccessToken, getRefreshToken } from '@/services/apiClient';
+import apiClient, { clearTokens } from '@/services/apiClient';
 import { AxiosError } from 'axios';
 
 // Helper to extract error message from axios errors
@@ -18,14 +18,13 @@ interface User {
   id: string;
   name: string;
   mobileNumber: string;
-  email: string;
+  roles: string[];
 }
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   signIn: (mobile: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (name: string, mobile: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   signOutAll: () => Promise<void>;
   sendOtp: (mobile: string) => Promise<{ error: Error | null }>;
@@ -34,47 +33,90 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// ── Session cache helpers ──────────────────────────────────────────────────
+// JWT access token is in httpOnly cookie (XSS-proof, set by backend).
+// User profile (name/mobile/roles) is cached in sessionStorage — NOT localStorage —
+// so it auto-clears on browser close, never persists across sessions,
+// and reduces XSS exposure surface. An XSS attack still can't steal the auth token.
+const SESSION_KEY = 'bb_user_profile';
+
+const readSessionUser = (): User | null => {
+  try {
+    const cached = sessionStorage.getItem(SESSION_KEY);
+    return cached ? (JSON.parse(cached) as User) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeSessionUser = (u: User) => {
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch { /* ignore */ }
+};
+
+const clearSessionUser = () => {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+};
+
 /**
  * Authentication Provider
- * Manages user authentication state with JWT access and refresh tokens
+ * Manages user authentication state with JWT access and refresh tokens.
+ * Token lives in httpOnly cookie; user profile in sessionStorage for UX.
  */
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Instant init from sessionStorage cache (no spinner flash on page refresh)
+  const [user, setUser] = useState<User | null>(readSessionUser);
+  // Only show loading if we have NO cached user at all
+  const [loading, setLoading] = useState(() => readSessionUser() === null);
   const { toast } = useToast();
 
   useEffect(() => {
-    // Check if user is logged in
-    const accessToken = getAccessToken();
-    const savedUser = localStorage.getItem('user');
+    const verifySession = async () => {
+      try {
+        const response = await apiClient.get('/auth/me');
+        const data = response.data.data;
 
-    if (accessToken && savedUser) {
-      setUser(JSON.parse(savedUser));
-    }
+        const userData: User = {
+          id: data.id,
+          name: data.name,
+          mobileNumber: data.mobileNumber,
+          roles: data.roles || []
+        };
 
-    setLoading(false);
+        setUser(userData);
+        writeSessionUser(userData);
+      } catch (error) {
+        // Only clear user on explicit auth failure (401/403)
+        // Keep cached user for transient errors (network, server starting, etc.)
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        if (status === 401 || status === 403) {
+          setUser(null);
+          clearSessionUser();
+        }
+        // For other errors (network, timeout, 500), keep the cached user
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    verifySession();
   }, []);
 
   /**
    * Sign in with mobile and password
-   * Returns access token (15 min) and refresh token (7 days)
+   * Tokens are set via HttpOnly cookies by the backend — not stored client-side
    */
   const signIn = async (mobile: string, password: string) => {
     try {
       const response = await apiClient.post('/auth/login', { mobile, password });
       const data = response.data.data || response.data;
 
-      // Store tokens
-      setTokens(data.accessToken, data.refreshToken);
-
-      // Store user info
-      const userData = {
-        id: data.userId,
-        name: data.userName,
-        mobileNumber: mobile,
-        email: ''
+      const userData: User = {
+        id: data.user.id,
+        name: data.user.name,
+        mobileNumber: data.user.mobileNumber,
+        roles: data.user.roles || []
       };
-      localStorage.setItem('user', JSON.stringify(userData));
+      writeSessionUser(userData);
       setUser(userData);
 
       toast({ title: 'Login successful!' });
@@ -87,49 +129,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   /**
-   * Sign up with name, mobile and password
-   */
-  const signUp = async (name: string, mobile: string, password: string) => {
-    try {
-      const response = await apiClient.post('/auth/register', { name, mobile, password });
-      const data = response.data.data || response.data;
-
-      // Store tokens
-      setTokens(data.accessToken, data.refreshToken);
-
-      // Store user info
-      const userData = {
-        id: data.userId,
-        name: name,
-        mobileNumber: mobile,
-        email: ''
-      };
-      localStorage.setItem('user', JSON.stringify(userData));
-      setUser(userData);
-
-      toast({ title: 'Registration successful!' });
-      return { error: null };
-    } catch (error: unknown) {
-      const message = getErrorMessage(error, 'Registration failed');
-      toast({ title: 'Registration failed', description: message, variant: 'destructive' });
-      return { error: new Error(message) };
-    }
-  };
-
-  /**
    * Sign out - revoke current session
    */
   const signOut = async () => {
     try {
-      const refreshToken = getRefreshToken();
-      if (refreshToken) {
-        await apiClient.post('/auth/logout', { refreshToken });
-      }
-    } catch (error) {
+      await apiClient.post('/auth/logout');
+    } catch {
       console.warn('Logout API call failed, clearing local state anyway');
     } finally {
       clearTokens();
-      localStorage.removeItem('user');
+      clearSessionUser();
       setUser(null);
       toast({ title: 'Logged out successfully' });
     }
@@ -142,11 +151,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       await apiClient.post('/auth/logout-all');
       toast({ title: 'Logged out from all devices' });
-    } catch (error) {
+    } catch {
       console.warn('Logout all failed');
     } finally {
       clearTokens();
-      localStorage.removeItem('user');
+      clearSessionUser();
       setUser(null);
     }
   };
@@ -174,17 +183,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const response = await apiClient.post('/auth/verify-otp', { mobile, otp: token });
       const data = response.data.data || response.data;
 
-      // Store tokens
-      setTokens(data.accessToken, data.refreshToken);
-
-      // Store user info
-      const userData = {
-        id: data.userId,
-        name: data.userName || mobile,
-        mobileNumber: mobile,
-        email: ''
+      const userData: User = {
+        id: data.user.id,
+        name: data.user.name,
+        mobileNumber: data.user.mobileNumber,
+        roles: data.user.roles || []
       };
-      localStorage.setItem('user', JSON.stringify(userData));
+      writeSessionUser(userData);
       setUser(userData);
 
       toast({ title: 'OTP verified successfully!' });
@@ -201,7 +206,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       user,
       loading,
       signIn,
-      signUp,
       signOut,
       signOutAll,
       sendOtp,

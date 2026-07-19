@@ -10,9 +10,40 @@ export default defineConfig(({ mode: _mode }) => ({
     host: "::",
     port: 5173,
     proxy: {
-      "/api": {
-        target: "http://localhost:8080",
+      "/api/auth": {
+        target: "http://localhost:8081",
         changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/api/admin": {
+        target: "http://localhost:8081",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/api/farmers": {
+        target: "http://localhost:8082",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/api/bills": {
+        target: "http://localhost:8083",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/api/analytics": {
+        target: "http://localhost:8084",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/api/reports": {
+        target: "http://localhost:8084",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      "/api/dashboard": {
+        target: "http://localhost:8084",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
       },
     },
   },
@@ -71,8 +102,8 @@ export default defineConfig(({ mode: _mode }) => ({
         ],
       },
     }),
-    // Bundle analyzer - generates stats.html
-    visualizer({
+    // Bundle analyzer - generates stats.html (only when ANALYZE=true)
+    process.env.ANALYZE === 'true' && visualizer({
       filename: './dist/stats.html',
       open: false,
       gzipSize: true,
@@ -85,6 +116,7 @@ export default defineConfig(({ mode: _mode }) => ({
     },
   },
   build: {
+    sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks: {

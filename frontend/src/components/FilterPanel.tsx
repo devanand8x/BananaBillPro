@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Calendar, Filter, X } from 'lucide-react';
 
-export type PaymentStatusFilter = 'ALL' | 'PAID' | 'UNPAID' | 'PARTIAL';
+export type PaymentStatusFilter = 'ALL' | 'PAID' | 'UNPAID';
 
 interface DateFilterProps {
     startDate: string;
@@ -93,7 +93,6 @@ export const PaymentFilter: React.FC<PaymentFilterProps> = memo(({
     const statusOptions: { value: PaymentStatusFilter; label: string; color: string }[] = [
         { value: 'ALL', label: 'All', color: 'bg-gray-100 text-gray-700' },
         { value: 'PAID', label: 'Paid', color: 'bg-green-100 text-green-700' },
-        { value: 'PARTIAL', label: 'Partial', color: 'bg-yellow-100 text-yellow-700' },
         { value: 'UNPAID', label: 'Unpaid', color: 'bg-red-100 text-red-700' },
     ];
 

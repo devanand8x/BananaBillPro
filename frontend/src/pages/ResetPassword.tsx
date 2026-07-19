@@ -213,7 +213,7 @@ const ResetPassword: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="animate-fade-in" style={{ animationDelay: '0.1s' }}>
+                <div className="animate-fade-in">
                   <Label htmlFor="confirmPassword" className="form-label">{t('confirmPassword')}</Label>
                   <div className="relative group">
                     <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />

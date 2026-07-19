@@ -176,10 +176,17 @@ export const generateBillPDF = async (element: HTMLElement, billNumber: string):
   return pdfExport.download(element, billNumber);
 };
 
+/** Bill data needed for WhatsApp sharing */
+interface ShareableBill {
+  billNumber: string;
+  netAmount: number;
+  farmer?: { mobileNumber?: string };
+}
+
 /**
  * @deprecated Use imageExport methods + cloudinaryService instead
  */
-export const shareOnWhatsApp = async (element: HTMLElement, bill: any): Promise<void> => {
+export const shareOnWhatsApp = async (element: HTMLElement, bill: ShareableBill): Promise<void> => {
   try {
     const blob = await imageExport.toBlob(element);
     const file = new File([blob], `${bill.billNumber}.png`, { type: 'image/png' });

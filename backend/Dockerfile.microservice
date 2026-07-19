@@ -1,0 +1,29 @@
+# Build Stage
+FROM maven:3.8.5-eclipse-temurin-17-alpine AS build
+WORKDIR /app
+COPY pom.xml .
+COPY common/pom.xml common/
+COPY gateway/pom.xml gateway/
+COPY identity-service/pom.xml identity-service/
+COPY farmer-service/pom.xml farmer-service/
+COPY billing-service/pom.xml billing-service/
+COPY analytics-service/pom.xml analytics-service/
+
+# Build dependencies
+RUN mvn dependency:go-offline -B
+
+COPY . .
+RUN mvn clean package -DskipTests -B
+
+# Run Stage
+FROM eclipse-temurin:17-jre-alpine
+RUN apk add --no-cache curl
+WORKDIR /app
+
+# The specific JAR will be copied by the compose build context/args if we use them,
+# but for simplicity, we'll use a dynamic ENTRYPOINT or multiple Dockerfiles.
+# Here we just copy all and let the entrypoint find the right one (not ideal).
+# Better: User individual Dockerfiles in each module.
+COPY --from=build /app/*/target/*.jar ./
+
+ENTRYPOINT ["sh", "-c", "java -jar $(ls *.jar | head -1)"]

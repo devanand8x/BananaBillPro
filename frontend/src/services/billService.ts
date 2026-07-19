@@ -1,123 +1,10 @@
 import apiClient from './apiClient';
 import { AxiosError } from 'axios';
+import type { Farmer, Bill, BackendBillResponse, CreateBillInput } from '@/types';
 
-// Types matching backend DTOs
-export interface Farmer {
-  id: string;
-  name: string;
-  mobileNumber: string;
-  address?: string;
-}
-
-export interface Bill {
-  id: string;
-  billNumber: string;
-  farmerId: string;
-  farmer: {
-    id: string;
-    name: string;
-    mobile: string;
-    village?: string;
-  };
-  vehicleNumber?: string;
-  weight: {
-    grossWeight: number;
-    pattiWeight: number;
-    boxCount: number;
-    netWeight: number;
-    dandaWeight: number;
-    tutWastage: number;
-    finalNetWeight: number;
-  };
-  payment: {
-    ratePerKg: number;
-    totalAmount: number;
-    majuri: number;
-    netAmount: number;
-    status: 'UNPAID' | 'PAID' | 'PARTIAL';
-    paidAmount?: number;
-    paymentDate?: string;
-  };
-  createdAt: string;
-
-  // Flattened accessors for backward compatibility
-  grossWeight: number;
-  pattiWeight: number;
-  boxCount: number;
-  netWeight: number;
-  dandaWeight: number;
-  tutWastage: number;
-  finalNetWeight: number;
-  ratePerKg: number;
-  totalAmount: number;
-  majuri: number;
-  netAmount: number;
-  paymentStatus: 'UNPAID' | 'PAID' | 'PARTIAL';
-  paidAmount?: number;
-  dueDate?: string;
-  updatedAt: string;
-}
-
-export type BillWithFarmer = Bill;
-
-// Backend response type for transformation
-interface BackendBillResponse {
-  id: string;
-  billNumber: string;
-  farmerId?: string;
-  farmer?: {
-    id?: string;
-    name?: string;
-    mobile?: string;
-    mobileNumber?: string;
-    village?: string;
-    address?: string;
-  };
-  vehicleNumber?: string;
-  weight?: {
-    grossWeight?: number;
-    pattiWeight?: number;
-    boxCount?: number;
-    netWeight?: number;
-    dandaWeight?: number;
-    tutWastage?: number;
-    finalNetWeight?: number;
-  };
-  payment?: {
-    ratePerKg?: number;
-    totalAmount?: number;
-    majuri?: number;
-    netAmount?: number;
-    status?: 'UNPAID' | 'PAID' | 'PARTIAL';
-    paymentStatus?: 'UNPAID' | 'PAID' | 'PARTIAL';
-    paidAmount?: number;
-  };
-  grossWeight?: number;
-  pattiWeight?: number;
-  boxCount?: number;
-  netWeight?: number;
-  dandaWeight?: number;
-  tutWastage?: number;
-  finalNetWeight?: number;
-  ratePerKg?: number;
-  totalAmount?: number;
-  majuri?: number;
-  netAmount?: number;
-  paymentStatus?: 'UNPAID' | 'PAID' | 'PARTIAL';
-  paidAmount?: number;
-  createdAt: string;
-}
-
-export interface CreateBillInput {
-  farmerId: string;
-  vehicleNumber?: string | null;
-  grossWeight: number;
-  pattiWeight: number;
-  boxCount: number;
-  tutWastage: number;
-  ratePerKg: number;
-  majuri: number;
-}
+// Re-export types so existing consumers don't break
+export type { Farmer, Bill, CreateBillInput, BackendBillResponse };
+export type { BillWithFarmer } from '@/types';
 
 // ========== FARMER SERVICE ==========
 export const farmerService = {
@@ -149,8 +36,8 @@ function transformBillResponse(backendBill: BackendBillResponse): Bill {
   const isNested = backendBill.weight && backendBill.payment;
 
   const farmer = backendBill.farmer ?? {};
-  const weight = isNested ? (backendBill.weight ?? {}) : backendBill;
-  const payment = isNested ? (backendBill.payment ?? {}) : backendBill;
+  const weightBlock = isNested ? backendBill.weight : undefined;
+  const paymentBlock = isNested ? backendBill.payment : undefined;
 
   return {
     id: backendBill.id,
@@ -163,22 +50,25 @@ function transformBillResponse(backendBill: BackendBillResponse): Bill {
       village: farmer.village ?? farmer.address ?? '',
     },
     vehicleNumber: backendBill.vehicleNumber,
-    grossWeight: weight.grossWeight ?? 0,
-    pattiWeight: weight.pattiWeight ?? 0,
-    boxCount: weight.boxCount ?? 0,
-    netWeight: weight.netWeight ?? 0,
-    dandaWeight: weight.dandaWeight ?? 0,
-    tutWastage: weight.tutWastage ?? 0,
-    finalNetWeight: weight.finalNetWeight ?? 0,
-    ratePerKg: payment.ratePerKg ?? 0,
-    totalAmount: payment.totalAmount ?? 0,
-    majuri: payment.majuri ?? 0,
-    netAmount: payment.netAmount ?? 0,
-    paymentStatus: backendBill.paymentStatus ?? payment.paymentStatus ?? 'UNPAID',
-    paidAmount: payment.paidAmount ?? 0,
+    grossWeight: weightBlock?.grossWeight ?? backendBill.grossWeight ?? 0,
+    pattiWeight: weightBlock?.pattiWeight ?? backendBill.pattiWeight ?? 0,
+    boxCount: weightBlock?.boxCount ?? backendBill.boxCount ?? 0,
+    netWeight: weightBlock?.netWeight ?? backendBill.netWeight ?? 0,
+    dandaWeight: weightBlock?.dandaWeight ?? backendBill.dandaWeight ?? 0,
+    tutWastage: weightBlock?.tutWastage ?? backendBill.tutWastage ?? 0,
+    finalNetWeight: weightBlock?.finalNetWeight ?? backendBill.finalNetWeight ?? 0,
+    ratePerKg: paymentBlock?.ratePerKg ?? backendBill.ratePerKg ?? 0,
+    totalAmount: paymentBlock?.totalAmount ?? backendBill.totalAmount ?? 0,
+    majuri: paymentBlock?.majuri ?? backendBill.majuri ?? 0,
+    netAmount: paymentBlock?.netAmount ?? backendBill.netAmount ?? 0,
+    paymentStatus: backendBill.paymentStatus ?? paymentBlock?.paymentStatus ?? 'UNPAID',
+    paidAmount: paymentBlock?.paidAmount ?? backendBill.paidAmount ?? 0,
+    advanceAmount: 0,
     createdAt: backendBill.createdAt,
-    updatedAt: backendBill.createdAt,
-  } as Bill;
+    updatedAt: backendBill.updatedAt ?? backendBill.createdAt,
+    dandaPercentage: backendBill.dandaPercentage ?? weightBlock?.dandaPercentage,
+    boxWeightKg: backendBill.boxWeightKg ?? weightBlock?.boxWeightKg,
+  };
 }
 
 // ========== BILL SERVICE ==========
@@ -215,10 +105,13 @@ export const billService = {
 
   async getByFarmerMobile(mobile: string): Promise<Bill[]> {
     try {
-      const response = await apiClient.get(`/bills/farmer/${mobile}`);
-      const backendBills = response.data.data || response.data;
-      return backendBills.map(transformBillResponse);
+      const response = await apiClient.get(`/bills/farmer/${mobile}?size=100`);
+      const data = response.data.data || response.data;
+      // Handle Spring Page object where list is in data.content
+      const billsArray = Array.isArray(data) ? data : (data.content && Array.isArray(data.content)) ? data.content : [];
+      return billsArray.map(transformBillResponse);
     } catch (error) {
+      console.error('Error fetching bills by farmer mobile:', error);
       return [];
     }
   },
@@ -277,39 +170,43 @@ export const billService = {
     if (filters.startDate) params.append('startDate', filters.startDate);
     if (filters.endDate) params.append('endDate', filters.endDate);
     if (filters.paymentStatus) params.append('paymentStatus', filters.paymentStatus);
+    params.append('size', '100');
 
     const queryString = params.toString();
     const url = `/bills/search-with-filters${queryString ? `?${queryString}` : ''}`;
-    console.log('SearchWithFilters URL:', url);
     const response = await apiClient.get(url);
     const data = response.data.data || response.data;
-    console.log('SearchWithFilters response:', data);
 
     // Backend returns { bills: [...], count: N, ... }
     // We need just the bills array
     if (data.bills && Array.isArray(data.bills)) {
-      console.log('Transforming', data.bills.length, 'bills');
       return data.bills.map(transformBillResponse);
     }
-    console.log('Data is not in expected format, returning empty or direct array');
     return Array.isArray(data) ? data.map(transformBillResponse) : [];
   },
 };
 
 // ========== REPORT SERVICE ==========
 export const reportService = {
-  async getMonthlyReport(year: number, month: number): Promise<{
+  async getMonthlyReport(year: number, month: number, page = 0, size = 100): Promise<{
     totalBills: number;
     totalAmount: number;
     totalWeight: number;
     averageAmount: number;
     farmers: Array<{ name: string; mobile: string; billCount: number; totalAmount: number; totalWeight: number }>;
     bills: Bill[];
+    totalPages: number;
+    totalElements: number;
+    currentPage: number;
   }> {
     const response = await apiClient.get('/reports/monthly', {
-      params: { year, month }
+      params: { year, month, page, size }
     });
-    return response.data.data || response.data;
+    const data = response.data.data || response.data;
+    return {
+      ...data,
+      bills: (data.bills || []).map(transformBillResponse)
+    };
   },
 
   async getAvailableMonths(): Promise<Array<{ year: number; month: number; label: string }>> {
@@ -330,11 +227,22 @@ export const reportService = {
     return response.data.data || response.data;
   },
 
-  async getDateRangeReport(startDate: string, endDate: string): Promise<{ bills: Bill[]; totalAmount: number; totalWeight: number }> {
+  async getDateRangeReport(startDate: string, endDate: string, page = 0, size = 100): Promise<{
+    bills: Bill[];
+    totalAmount: number;
+    totalWeight: number;
+    totalPages: number;
+    totalElements: number;
+    currentPage: number;
+  }> {
     const response = await apiClient.get('/reports/date-range', {
-      params: { startDate, endDate }
+      params: { startDate, endDate, page, size }
     });
-    return response.data.data || response.data;
+    const data = response.data.data || response.data;
+    return {
+      ...data,
+      bills: (data.bills || []).map(transformBillResponse)
+    };
   },
 };
 
@@ -398,15 +306,23 @@ export const farmerReportService = {
     startDate?: string;
     endDate?: string;
     paymentStatus?: string;
+    page?: number;
+    size?: number;
   }): Promise<FarmerReportData> {
     const params = new URLSearchParams();
     if (filters?.startDate) params.append('startDate', filters.startDate);
     if (filters?.endDate) params.append('endDate', filters.endDate);
-    if (filters?.paymentStatus) params.append('paymentStatus', filters.paymentStatus);
+    if (filters?.paymentStatus && filters.paymentStatus !== 'ALL') params.append('paymentStatus', filters.paymentStatus);
+    params.append('page', String(filters?.page ?? 0));
+    params.append('size', String(filters?.size ?? 500));
 
     const queryString = params.toString();
     const url = `/bills/farmer-report/${farmerId}${queryString ? `?${queryString}` : ''}`;
     const response = await apiClient.get(url);
-    return response.data.data || response.data;
+    const data = response.data.data || response.data;
+    return {
+      ...data,
+      bills: (data.bills || []).map(transformBillResponse),
+    };
   },
 };

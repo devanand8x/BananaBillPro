@@ -1,3 +1,4 @@
+import { logger } from '@/utils/logger';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -26,26 +27,9 @@ const FarmerReport: React.FC = () => {
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
     const [paymentStatusFilter, setPaymentStatusFilter] = useState<'ALL' | 'PAID' | 'UNPAID'>('ALL');
-    const [appliedStartDate, setAppliedStartDate] = useState('');  // Tracks date filter applied via Apply button
+    const [appliedStartDate, setAppliedStartDate] = useState('');
     const [appliedEndDate, setAppliedEndDate] = useState('');
-
-    // Fetch report from backend with filters
-    const fetchReport = useCallback(async (farmerId: string) => {
-        setLoading(true);
-        try {
-            const report = await farmerReportService.getFarmerReport(farmerId, {
-                startDate: startDate || undefined,
-                endDate: endDate || undefined,
-                paymentStatus: paymentStatusFilter,
-            });
-            setReportData(report);
-        } catch (error) {
-            console.error('Error fetching farmer report:', error);
-            toast({ title: 'Error fetching report', variant: 'destructive' });
-        } finally {
-            setLoading(false);
-        }
-    }, [startDate, endDate, paymentStatusFilter, toast]);
+    const [exporting, setExporting] = useState(false);
 
     // Re-fetch when payment status filter or applied dates change (if farmer is selected)
     useEffect(() => {
@@ -56,7 +40,7 @@ const FarmerReport: React.FC = () => {
                 paymentStatus: paymentStatusFilter,
             }).then(report => setReportData(report))
                 .catch(error => {
-                    console.error('Error fetching farmer report:', error);
+                    logger.error('Error fetching farmer report:', error);
                     toast({ title: 'Error fetching report', variant: 'destructive' });
                 });
         }
@@ -71,7 +55,6 @@ const FarmerReport: React.FC = () => {
 
         setLoading(true);
         try {
-            // First find the farmer
             const foundFarmer = await farmerService.findByMobile(mobileNumber);
             if (!foundFarmer) {
                 toast({ title: 'Farmer not found with this mobile number', variant: 'destructive' });
@@ -84,7 +67,7 @@ const FarmerReport: React.FC = () => {
             // fetchReport will be called automatically via useEffect
 
         } catch (error) {
-            console.error('Error fetching farmer report:', error);
+            logger.error('Error fetching farmer report:', error);
             toast({ title: 'Error fetching report', variant: 'destructive' });
         } finally {
             setLoading(false);
@@ -103,46 +86,85 @@ const FarmerReport: React.FC = () => {
         }).format(amount);
     };
 
-    const exportToPDF = () => {
+    const exportToPDF = async () => {
         if (!reportData || !farmer) return;
 
-        const doc = new jsPDF();
+        setExporting(true);
+        toast({ title: 'Preparing PDF...', description: 'Please wait.' });
 
-        // Header
-        doc.setFontSize(20);
-        doc.text('Farmer Report', 105, 15, { align: 'center' });
+        try {
+            const doc = new jsPDF();
 
-        doc.setFontSize(14);
-        doc.text(farmer.name, 105, 25, { align: 'center' });
-        doc.setFontSize(10);
-        doc.text(`Mobile: ${farmer.mobileNumber}`, 105, 32, { align: 'center' });
+            // Header
+            doc.setFontSize(20);
+            doc.setTextColor(40, 40, 40);
+            doc.text('Farmer Report', 105, 15, { align: 'center' });
 
-        // Stats
-        doc.setFontSize(11);
-        doc.text(`Total Bills: ${reportData.totalBills}`, 14, 45);
-        doc.text(`Total Amount: Rs. ${reportData.totalAmount.toLocaleString('en-IN')}`, 14, 52);
-        doc.text(`Total Weight: ${(reportData.totalWeight ?? 0).toFixed(2)} Kg`, 14, 59);
-        doc.text(`Unpaid: Rs. ${reportData.unpaidAmount.toLocaleString('en-IN')} (${reportData.unpaidBills} bills)`, 120, 45);
+            doc.setFontSize(14);
+            doc.setTextColor(60, 60, 60);
+            doc.text(farmer.name, 105, 25, { align: 'center' });
+            doc.setFontSize(10);
+            doc.text(`Mobile: ${farmer.mobileNumber}`, 105, 32, { align: 'center' });
 
-        // Bills Table
-        const tableData = reportData.bills.map((bill: Bill) => [
-            bill.billNumber,
-            format(new Date(bill.createdAt), 'dd/MM/yy'),
-            bill.finalNetWeight?.toFixed(1) || '0',
-            `Rs. ${bill.netAmount.toLocaleString('en-IN')}`,
-            bill.paymentStatus || 'UNPAID'
-        ]);
+            // Filter info
+            let filterText = '';
+            if (appliedStartDate && appliedEndDate) {
+                filterText += `Date: ${format(new Date(appliedStartDate), 'dd/MM/yy')} - ${format(new Date(appliedEndDate), 'dd/MM/yy')}`;
+            }
+            if (paymentStatusFilter !== 'ALL') {
+                filterText += `${filterText ? ' | ' : ''}Status: ${paymentStatusFilter}`;
+            }
+            if (filterText) {
+                doc.setFontSize(9);
+                doc.setTextColor(100, 100, 100);
+                doc.text(`Filters: ${filterText}`, 105, 38, { align: 'center' });
+            }
 
-        autoTable(doc, {
-            head: [['Bill No', 'Date', 'Weight (Kg)', 'Amount', 'Status']],
-            body: tableData,
-            startY: 70,
-            styles: { fontSize: 9 },
-            headStyles: { fillColor: [76, 175, 80] },
-        });
+            // Stats
+            const statsY = filterText ? 46 : 42;
+            doc.setFontSize(11);
+            doc.setTextColor(60, 60, 60);
+            doc.text(`Total Bills: ${reportData.totalBills}`, 14, statsY);
+            doc.text(`Total Amount: Rs. ${reportData.totalAmount.toLocaleString('en-IN')}`, 14, statsY + 7);
+            doc.text(`Total Weight: ${(reportData.totalWeight ?? 0).toFixed(2)} Kg`, 14, statsY + 14);
+            doc.text(`Unpaid: Rs. ${reportData.unpaidAmount.toLocaleString('en-IN')} (${reportData.unpaidBills} bills)`, 120, statsY);
+            doc.text(`Generated: ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 120, statsY + 7);
 
-        doc.save(`${farmer.name}_report.pdf`);
-        toast({ title: 'PDF exported successfully!' });
+            // Bills Table
+            const tableData = reportData.bills.map((bill: Bill) => [
+                bill.billNumber,
+                format(new Date(bill.createdAt), 'dd/MM/yy'),
+                bill.finalNetWeight?.toFixed(1) || '0',
+                `Rs. ${bill.netAmount.toLocaleString('en-IN')}`,
+                bill.paymentStatus || 'UNPAID'
+            ]);
+
+            autoTable(doc, {
+                head: [['Bill No', 'Date', 'Weight (Kg)', 'Amount', 'Status']],
+                body: tableData,
+                startY: statsY + 22,
+                styles: { fontSize: 9, cellPadding: 2 },
+                headStyles: { fillColor: [76, 175, 80], textColor: 255 },
+                alternateRowStyles: { fillColor: [245, 245, 245] },
+            });
+
+            // Page numbers
+            const pageCount = doc.getNumberOfPages();
+            for (let i = 1; i <= pageCount; i++) {
+                doc.setPage(i);
+                doc.setFontSize(8);
+                doc.setTextColor(150, 150, 150);
+                doc.text(`Page ${i} of ${pageCount} | Banana Bill Pro`, 105, doc.internal.pageSize.height - 10, { align: 'center' });
+            }
+
+            doc.save(`${farmer.name.replace(/\s+/g, '_')}_report.pdf`);
+            toast({ title: 'PDF exported successfully!', description: `${reportData.bills.length} bills exported.` });
+        } catch (error) {
+            logger.error('Error exporting farmer PDF:', error);
+            toast({ title: 'Error exporting PDF', variant: 'destructive' });
+        } finally {
+            setExporting(false);
+        }
     };
 
     return (
@@ -152,7 +174,7 @@ const FarmerReport: React.FC = () => {
                     <div className="flex items-center gap-3">
                         <Link to="/reports">
                             <Button variant="ghost" size="icon" className="hover:bg-muted">
-                                <ArrowLeft className="w-10 h-10 text-gray-800" />
+                                <ArrowLeft className="w-5 h-5 text-gray-800" />
                             </Button>
                         </Link>
                         <div className="flex items-center gap-3">
@@ -178,7 +200,7 @@ const FarmerReport: React.FC = () => {
                             type="tel"
                             value={mobileNumber}
                             onChange={(e) => setMobileNumber(e.target.value)}
-                            onKeyPress={handleKeyPress}
+                            onKeyDown={handleKeyPress}
                             placeholder="Enter 10-digit mobile number"
                             className="input-field flex-1"
                             maxLength={10}
@@ -243,7 +265,7 @@ const FarmerReport: React.FC = () => {
                                         />
                                     </div>
                                     <Button onClick={() => { setAppliedStartDate(startDate); setAppliedEndDate(endDate); }} className="btn-primary">Apply</Button>
-                                    <Button onClick={() => { setStartDate(''); setEndDate(''); setAppliedStartDate(''); setAppliedEndDate(''); }} variant="outline">Clear All</Button>
+                                    <Button onClick={() => { setStartDate(''); setEndDate(''); setAppliedStartDate(''); setAppliedEndDate(''); setPaymentStatusFilter('ALL'); }} variant="outline">Clear All</Button>
                                 </div>
                             </div>
                         )}
@@ -290,7 +312,7 @@ const FarmerReport: React.FC = () => {
                 )
                 }
 
-                {/* Farmer Info Card - Now uses backend-filtered data directly */}
+                {/* Farmer Info Card */}
                 {
                     farmer && reportData && (
                         <div className="animate-fade-in">
@@ -306,14 +328,14 @@ const FarmerReport: React.FC = () => {
                                             <p className="text-muted-foreground">{farmer.mobileNumber}</p>
                                         </div>
                                     </div>
-                                    <Button onClick={exportToPDF} variant="outline" className="gap-2 border-red-500 text-red-600 hover:bg-red-600 hover:text-white">
+                                    <Button onClick={exportToPDF} variant="outline" disabled={exporting} className="gap-2 border-red-500 text-red-600 hover:bg-red-600 hover:text-white">
                                         <Download className="w-4 h-4" />
-                                        Export PDF
+                                        {exporting ? 'Exporting...' : 'Export PDF'}
                                     </Button>
                                 </div>
                             </div>
 
-                            {/* Stats Grid - Uses backend-filtered stats */}
+                            {/* Stats Grid */}
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
                                 <div className="stat-card p-4">
                                     <div className="flex items-center gap-2 mb-2">
@@ -350,7 +372,7 @@ const FarmerReport: React.FC = () => {
                                 </div>
                             </div>
 
-                            {/* Bills List - Uses backend-filtered bills */}
+                            {/* Bills List */}
                             <div className="form-section">
                                 <h3 className="font-bold text-foreground mb-4 flex items-center gap-2">
                                     <FileText className="w-5 h-5 text-primary" />
@@ -361,8 +383,8 @@ const FarmerReport: React.FC = () => {
                                     <p className="text-center text-muted-foreground py-8">No bills match the filter criteria</p>
                                 ) : (
                                     <div className="space-y-3">
-                                        {reportData.bills.map((bill: Bill, index: number) => (
-                                            <div key={bill.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg hover:bg-muted/50 transition-colors" style={{ animationDelay: `${index * 0.05}s` }}>
+                                        {reportData.bills.map((bill: Bill) => (
+                                            <div key={bill.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg hover:bg-muted/50 transition-colors">
                                                 <div>
                                                     <p className="font-semibold text-foreground">{bill.billNumber}</p>
                                                     <p className="text-sm text-muted-foreground">{format(new Date(bill.createdAt), 'dd MMM yyyy')}</p>

@@ -1,38 +1,184 @@
-# Environment files - NEVER commit these!
+# ============ SECRETS & ENVIRONMENT ============
+# CRITICAL: Never commit these files!
 .env
 .env.local
-.env.production
+.env.*.local
+.env.production.local
+.env.development.local
+.env.test.local
 *.env
-
-# Backend
 backend/.env
+backend/.env.local
+frontend/.env
+frontend/.env.local
+secrets/
+.ssh/
+.credentials
+
+# ============ PRIVATE KEYS & CERTIFICATES ============
+*.key
+*.pem
+*.crt
+*.cert
+*.pub
+id_rsa
+id_dsa
+*.rsa
+*.dsa
+
+# ============ TOKENS & CREDENTIALS ============
+.api_token
+.oauth_token
+.aws/credentials
+~/.aws/
+oauth.json
+credentials.json
+service_account_key.json
+
+# ============ BACKEND ============
 backend/target/
 backend/*.jar
+backend/*.war
 backend/logs/
 backend/.mvn/
 backend/mvnw
 backend/mvnw.cmd
+backend/*/target/
+backend/*/.env
 
-# Frontend
+# ============ FRONTEND ============
 frontend/.env
 frontend/.env.local
 frontend/node_modules/
 frontend/dist/
+frontend/build/
 frontend/.vite/
+frontend/.cache/
 
-# IDE
+# ============ IDE & EDITORS ============
 .idea/
 .vscode/
+.DS_Store
+*.swp
+*.swo
+*~
+.sublime-project
+.sublime-workspace
+.vscode/settings.json
+.vscode/launch.json
+.vscode/extensions.json
 *.iml
+.classpath
+.project
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+.metadata
 
-# OS
+# ============ OPERATING SYSTEM ============
 .DS_Store
 Thumbs.db
+.AppleDouble
+.LSOverride
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.Trash-*
 
-# Logs
+# ============ LOGS & TEMP ============
 *.log
 logs/
-
-# Test output
 test-output/
 playwright-report/
+.nyc_output/
+coverage/
+dist-coverage/
+junit.xml
+
+# ============ BUILD & CACHE ============
+dist/
+build/
+.gradle/
+.gradle
+gradle/
+*.egg-info/
+dist
+eggs
+parts
+sdist
+var
+wheels
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# ============ NODE ============
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# ============ JAVA ============
+*.class
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+.classpath
+.factorypath
+.gradle
+.project
+.settings
+.springBeans
+.sts4-cache
+.history
+.vscode-settings.json
+
+# ============ DATABASE ============
+*.db
+*.sqlite
+*.sqlite3
+mongo_data/
+mysql_data/
+postgres_data/
+
+# ============ DOCKER ============
+.docker/
+docker-compose.override.yml
+.dockerfile.swp
+
+# ============ SSL / CERTBOT ============
+nginx/certbot/
+
+# ============ KUBERNETES ============
+kubeconfig
+.kubeconfig
+config
+
+# ============ PERFORMANCE & TESTING ============
+report*.json
+*.report
+perf.data
+perf.data.old
+
+# Misc
+.vuepress/dist
+.cache-loader
+.tern-port
+vendor/
+
+# Dead backup files
+*.bak
+*.orig
+*.tmp

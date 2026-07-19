@@ -1,3 +1,4 @@
+import { logger } from '@/utils/logger';
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -5,9 +6,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { billService, Bill } from '@/services/billService';
 import LanguageSwitch from '@/components/LanguageSwitch';
-import { Banana, ArrowLeft, Search, Eye, Plus, FileText, Trash2, Edit, Calendar, Filter } from 'lucide-react';
+import { Banana, ArrowLeft, Search, Eye, FileText, Trash2, Edit, Calendar, Filter } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 const BillHistory: React.FC = () => {
   const { t } = useLanguage();
@@ -23,26 +28,30 @@ const BillHistory: React.FC = () => {
   const [showStatusFilter, setShowStatusFilter] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState<string[]>(['PAID', 'UNPAID', 'PARTIAL']);
+  const [paymentStatus, setPaymentStatus] = useState<string[]>(['PAID', 'UNPAID']);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
 
   // Load recent bills on mount
   useEffect(() => {
     loadRecentBills();
   }, []);
 
+  // Keep bills state in sync with allBills and paymentStatus locally
+  useEffect(() => {
+    if (paymentStatus.length === 2) {
+      setBills(allBills);
+    } else {
+      setBills(allBills.filter(bill => paymentStatus.includes(bill.paymentStatus)));
+    }
+  }, [allBills, paymentStatus]);
+
   const loadRecentBills = async () => {
     setLoading(true);
     try {
       const results = await billService.getRecent(100);
-      console.log('Recent bills payment statuses:', results.map(b => ({
-        billNumber: b.billNumber,
-        paymentStatus: b.paymentStatus,
-        netAmount: b.netAmount
-      })));
       setAllBills(results);
-      setBills(results);
     } catch (error) {
-      console.error('Error loading bills:', error);
+      logger.error('Error loading bills:', error);
     } finally {
       setLoading(false);
     }
@@ -57,15 +66,13 @@ const BillHistory: React.FC = () => {
     setLoading(true);
     setSearched(true);
     setMobileSearched(true); // Set when actual mobile search is done
-    setPaymentStatus(['PAID', 'UNPAID', 'PARTIAL']); // Reset filter to All
+    setPaymentStatus(['PAID', 'UNPAID']); // Reset filter to All
     try {
       const results = await billService.getByFarmerMobile(searchMobile);
       setAllBills(results); // Store for local filtering
-      setBills(results);
     } catch (error) {
-      console.error('Error searching bills:', error);
+      logger.error('Error searching bills:', error);
       setAllBills([]);
-      setBills([]);
     } finally {
       setLoading(false);
     }
@@ -76,71 +83,30 @@ const BillHistory: React.FC = () => {
   };
 
   const handleDelete = async (billId: string) => {
-    if (!confirm('Are you sure you want to delete this bill?')) return;
     try {
       await billService.delete(billId);
-      setBills(bills.filter(b => b.id !== billId));
-      setAllBills(allBills.filter(b => b.id !== billId));
+      setAllBills(prev => prev.filter(b => b.id !== billId));
       toast({ title: 'Bill deleted successfully' });
     } catch (error) {
       toast({ title: 'Error deleting bill', variant: 'destructive' });
+    } finally {
+      setDeleteConfirm({ open: false, id: null });
     }
   };
 
   const applyFilters = async () => {
-    // If mobile search is active, filter locally
-    if (mobileSearched && allBills.length > 0) {
-      let filteredBills = [...allBills];
-
-      console.log('Applying filters locally:', { startDate, endDate, paymentStatus, allBillsCount: allBills.length });
-      console.log('Bills dates:', allBills.map(b => ({ bill: b.billNumber, date: b.createdAt })));
-
-      // Apply date filter
-      if (startDate) {
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0); // Start of day
-        console.log('Start date filter:', start);
-        filteredBills = filteredBills.filter(bill => {
-          const billDate = new Date(bill.createdAt);
-          return billDate >= start;
-        });
-        console.log('After start filter:', filteredBills.length);
-      }
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999); // Include the entire end day
-        console.log('End date filter:', end);
-        filteredBills = filteredBills.filter(bill => {
-          const billDate = new Date(bill.createdAt);
-          return billDate <= end;
-        });
-        console.log('After end filter:', filteredBills.length);
-      }
-
-      // Apply payment status filter
-      if (paymentStatus.length < 3) {
-        filteredBills = filteredBills.filter(bill => paymentStatus.includes(bill.paymentStatus));
-        console.log('After status filter:', filteredBills.length);
-      }
-
-      console.log('Final filtered bills:', filteredBills.length);
-      setBills(filteredBills);
-      return;
-    }
-
-    // Otherwise fetch from backend
     setLoading(true);
     try {
+      // Fetch unfiltered by status from backend so we can filter locally
       const results = await billService.searchWithFilters({
         mobile: searchMobile || undefined,
         startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        paymentStatus: paymentStatus.length < 3 ? paymentStatus.join(',') : undefined
+        endDate: endDate || undefined
       });
-      setBills(results);
+      setAllBills(results);
       setSearched(true);
     } catch (error) {
-      console.error('Error applying filters:', error);
+      logger.error('Error applying filters:', error);
     } finally {
       setLoading(false);
     }
@@ -149,64 +115,20 @@ const BillHistory: React.FC = () => {
   const clearFilters = () => {
     setStartDate('');
     setEndDate('');
-    setPaymentStatus(['PAID', 'UNPAID', 'PARTIAL']);
+    setPaymentStatus(['PAID', 'UNPAID']);
     setSearchMobile('');
-    setBills(allBills);
     setSearched(false);
+    setMobileSearched(false);
+    loadRecentBills();
   };
 
-  const toggleStatus = async (status: string) => {
+  const toggleStatus = (status: string) => {
     // Radio-style: clicking a status selects only that status
     // If already selected, go back to All
-    let newStatus: string[];
     if (paymentStatus.length === 1 && paymentStatus.includes(status)) {
-      newStatus = ['PAID', 'UNPAID', 'PARTIAL'];
+      setPaymentStatus(['PAID', 'UNPAID']);
     } else {
-      newStatus = [status];
-    }
-    setPaymentStatus(newStatus);
-
-    // If mobile search is active, filter the current bills locally
-    if (mobileSearched && allBills.length > 0) {
-      let filteredBills = [...allBills];
-
-      // Apply date filter first
-      if (startDate) {
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        filteredBills = filteredBills.filter(bill => new Date(bill.createdAt) >= start);
-      }
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        filteredBills = filteredBills.filter(bill => new Date(bill.createdAt) <= end);
-      }
-
-      // Then apply payment status filter
-      if (newStatus.length < 3) {
-        filteredBills = filteredBills.filter(bill => newStatus.includes(bill.paymentStatus));
-      }
-
-      setBills(filteredBills);
-      return;
-    }
-
-    // Otherwise fetch from backend
-    setLoading(true);
-    try {
-      const results = await billService.searchWithFilters({
-        mobile: searchMobile || undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        paymentStatus: newStatus.length < 3 ? newStatus.join(',') : undefined
-      });
-      console.log('Filter results:', results, 'for status:', newStatus);
-      setBills(results);
-      setSearched(true);
-    } catch (error) {
-      console.error('Error applying filters:', error);
-    } finally {
-      setLoading(false);
+      setPaymentStatus([status]);
     }
   };
 
@@ -239,7 +161,7 @@ const BillHistory: React.FC = () => {
                 type="tel"
                 value={searchMobile}
                 onChange={(e) => setSearchMobile(e.target.value)}
-                onKeyPress={handleKeyPress}
+                onKeyDown={handleKeyPress}
                 className="input-field pl-12"
                 placeholder={t('searchByMobile')}
               />
@@ -324,50 +246,8 @@ const BillHistory: React.FC = () => {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={async () => {
-                  setPaymentStatus(['PAID', 'UNPAID', 'PARTIAL']);
-
-                  // If mobile search is active, filter locally from allBills
-                  if (mobileSearched && allBills.length > 0) {
-                    let filteredBills = [...allBills];
-
-                    // Apply date filter if set
-                    if (startDate) {
-                      const start = new Date(startDate);
-                      start.setHours(0, 0, 0, 0);
-                      filteredBills = filteredBills.filter(bill => new Date(bill.createdAt) >= start);
-                    }
-                    if (endDate) {
-                      const end = new Date(endDate);
-                      end.setHours(23, 59, 59, 999);
-                      filteredBills = filteredBills.filter(bill => new Date(bill.createdAt) <= end);
-                    }
-                    // No payment status filter since All is selected
-
-                    setBills(filteredBills);
-                    return;
-                  }
-
-                  // If no filters are active at all, load recent bills
-                  if (!startDate && !endDate && !searchMobile) {
-                    await loadRecentBills();
-                  } else {
-                    // Otherwise fetch from backend with filters
-                    setLoading(true);
-                    try {
-                      const results = await billService.searchWithFilters({
-                        mobile: searchMobile || undefined,
-                        startDate: startDate || undefined,
-                        endDate: endDate || undefined,
-                        // No paymentStatus since All is selected
-                      });
-                      setBills(results);
-                    } finally {
-                      setLoading(false);
-                    }
-                  }
-                }}
-                className={`rounded-full px-6 py-2 ${paymentStatus.length === 3
+                onClick={() => setPaymentStatus(['PAID', 'UNPAID'])}
+                className={`rounded-full px-6 py-2 ${paymentStatus.length === 2
                   ? 'bg-yellow-500 hover:bg-yellow-600 text-gray-900 border-yellow-500'
                   : 'bg-white border-gray-300 hover:bg-gray-50 text-gray-700 hover:text-black'
                   }`}
@@ -416,20 +296,23 @@ const BillHistory: React.FC = () => {
           )
         }
 
-        {/* Send Statement Button - Only show after mobile search is performed */}
         {
           mobileSearched && bills.length > 0 && bills[0]?.farmer && (
             <div className="mb-6">
               <Button
-                onClick={() => navigate('/statement', {
-                  state: {
-                    farmer: bills[0].farmer,
-                    bills: bills,
-                    totalAmount: totalAmount,
-                    startDate,
-                    endDate
-                  }
-                })}
+                onClick={() => {
+                  const firstBill = bills[0];
+                  if (!firstBill || !firstBill.farmer) return;
+                  navigate('/statement', {
+                    state: {
+                      farmer: firstBill.farmer,
+                      bills: bills,
+                      totalAmount: totalAmount,
+                      startDate,
+                      endDate
+                    }
+                  });
+                }}
                 className="w-full btn-accent gap-2"
               >
                 📨 Send Statement via WhatsApp
@@ -456,7 +339,7 @@ const BillHistory: React.FC = () => {
           bills.length > 0 && (
             <div className="space-y-4">
               {bills.map((bill, index) => (
-                <div key={bill.id} className="form-section card-hover flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 animate-slide-up p-4" style={{ animationDelay: `${index * 0.05}s` }}>
+                <div key={bill.id} className="form-section card-hover flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 p-4">
                   <div className="flex-1">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <span className="font-bold text-foreground text-lg">{bill.billNumber}</span>
@@ -464,10 +347,9 @@ const BillHistory: React.FC = () => {
                         {format(new Date(bill.createdAt), 'dd/MM/yy')}
                       </span>
                       <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${bill.paymentStatus === 'PAID' ? 'bg-green-100 text-green-700' :
-                        bill.paymentStatus === 'PARTIAL' ? 'bg-yellow-100 text-yellow-700' :
                           'bg-red-100 text-red-700'
                         }`}>
-                        {bill.paymentStatus === 'PAID' ? '✅ Paid' : bill.paymentStatus === 'PARTIAL' ? '⚠️ Partial' : '❌ Unpaid'}
+                        {bill.paymentStatus === 'PAID' ? '✅ Paid' : '❌ Unpaid'}
                       </span>
                     </div>
                     <p className="text-sm text-muted-foreground">
@@ -485,7 +367,7 @@ const BillHistory: React.FC = () => {
                       <Button variant="outline" size="icon" className="h-9 w-9 rounded-lg" onClick={() => navigate(`/edit-bill/${bill.id}`)}>
                         <Edit className="w-4 h-4" />
                       </Button>
-                      <Button variant="destructive" size="icon" className="h-9 w-9 rounded-lg" onClick={() => handleDelete(bill.id)}>
+                      <Button variant="destructive" size="icon" className="h-9 w-9 rounded-lg" onClick={() => setDeleteConfirm({ open: true, id: bill.id })}>
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     </div>
@@ -495,8 +377,29 @@ const BillHistory: React.FC = () => {
             </div>
           )
         }
-      </main >
-    </div >
+
+        {/* Delete Confirmation Dialog */}
+        <AlertDialog open={deleteConfirm.open} onOpenChange={(open) => !open && setDeleteConfirm({ open: false, id: null })}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete Bill</AlertDialogTitle>
+              <AlertDialogDescription>
+                Are you sure you want to delete this bill? This action cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={() => deleteConfirm.id && handleDelete(deleteConfirm.id)}
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </main>
+    </div>
   );
 };
 
